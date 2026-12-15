@@ -77,6 +77,18 @@ for (const [n, t] of [["hy3", hy3], ["cl2", cl2]]) {
   check("swimmeet.studio look: first-last names, no heat lines", st.includes("Cat Xu") && !/Heat/.test(st), "layout text missing");
 }
 
+// 7. Race screen: which end the start is at, and who swims next.
+{
+  const L = (lane, name) => ({ lane, name, scratch: false, finalMs: null });
+  const meet = { pool: "25y", meetEntries: [], events: [
+    { eventNum: 1, distance: "25", stroke: "Freestyle", heats: [{ heatNum: 1, lanes: [L(1, "Ann Zed")] }, { heatNum: 2, lanes: [L(1, "Bea Young")] }] },
+    { eventNum: 2, distance: "50", stroke: "Freestyle", heats: [{ heatNum: 1, lanes: [L(1, "")] }] },
+    { eventNum: 3, distance: "50", stroke: "Backstroke", heats: [{ heatNum: 1, lanes: [L(2, "Cat Xu")] }] }] };
+  check("25s start at the far end, 50s at the timers' end", A.swimStartEnd(meet, meet.events[0]) === "far" && A.swimStartEnd(meet, meet.events[2]) === "near" && A.swimStartEnd({ pool: "50m" }, { distance: "50" }) === "far", "start end wrong");
+  const n1 = A.swimNextUp(meet, 1, 1), n2 = A.swimNextUp(meet, 1, 2), n3 = A.swimNextUp(meet, 3, 1);
+  check("up next: next heat, then skips an empty event, then nothing", n1.ht.heatNum === 2 && n1.ev.eventNum === 1 && n2.ev.eventNum === 3 && n3 === null, "next heat wrong");
+}
+
 fs.unlinkSync(tmp);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;

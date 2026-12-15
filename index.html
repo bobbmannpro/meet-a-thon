@@ -1459,6 +1459,36 @@
       }
       function newId(p) { return p + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
       function isRelayEv(ev) { return !!(ev.relay || /relay/i.test(ev.stroke || "")); }
+      // Which end an in-pool start is at: an odd number of lengths (a 25 in a
+      // 25 pool) starts at the far end, an even number (a 50) at the timers' end.
+      // Relays go by the lead-off leg. null when the distance can't be read.
+      function swimStartEnd(meet, ev) {
+        const pool = parseInt((meet && meet.pool) || "25", 10) || 25;
+        let d = parseInt(ev && ev.distance, 10);
+        if (!d) return null;
+        if (isRelayEv(ev)) { const m = String(ev.distance).match(/(\d+)\s*x\s*(\d+)/i); d = m ? +m[2] : d / 4; }
+        const lengths = Math.round(d / pool);
+        if (!lengths) return null;
+        return lengths % 2 ? "far" : "near";
+      }
+      // The heat that swims after this one: the next heat with swimmers in this
+      // event, else the first such heat of the next event anybody is in.
+      function swimNextUp(meet, evNum, heatNum) {
+        const live = h => (h.lanes || []).some(l => l.name && !l.scratch);
+        const evs = meet.events || [];
+        const ev = evs.find(e => e.eventNum === evNum);
+        if (!ev) return null;
+        const hIdx = ev.heats.findIndex(h => h.heatNum === heatNum);
+        const nh = ev.heats.slice(hIdx + 1).find(live);
+        if (nh) return { ev, ht: nh };
+        const eIdx = evs.findIndex(e => e.eventNum === evNum);
+        for (const e of evs.slice(eIdx + 1)) {
+          if (!swimEvHasSwimmers(meet, e)) continue;
+          const h = (e.heats || []).find(live);
+          return h ? { ev: e, ht: h } : null;
+        }
+        return null;
+      }
 
       // What 🌱 Seed puts in an event: entered swimmers, or relay teams. No-shows
       // are left out. An event that another was combined into swims both lists,
@@ -3803,6 +3833,8 @@ ${html}</body></html>`);
         }
         const swimLiveRef = useRef(null);
         const [swimTimersLive, setSwimTimersLive] = useState({});   // { lane: { at, name } } from the lane phones
+        const [swimReadyLive, setSwimReadyLive] = useState({});     // { lane: { ev, ht, at } } — lane timer tapped I'M READY
+        const [swimLiveOpen, setSwimLiveOpen] = useState(false);     // race screen: the 📡 live pill's panel is open
         useEffect(() => {
           if (!swimLiveCode) { setSwimTimersLive({}); return; }
           const base = `swimLive/${swimLiveCode}`;
@@ -3814,10 +3846,15 @@ ${html}</body></html>`);
           const tRef = rtdb.ref(`${base}/timers`);
           const fn = sn => setSwimTimersLive(sn.val() || {});
           tRef.on("value", fn);
-          return () => { clearInterval(id); tRef.off("value", fn); hostRef.remove().catch(() => {}); };
+          // ✋ I'M READY taps from the lane phones, tagged with the heat they were for.
+          const rRef = rtdb.ref(`${base}/ready`);
+          const rfn = sn => setSwimReadyLive(sn.val() || {});
+          rRef.on("value", rfn);
+          return () => { clearInterval(id); tRef.off("value", fn); rRef.off("value", rfn); setSwimReadyLive({}); hostRef.remove().catch(() => {}); };
         }, [swimLiveCode]);
         useTicker(!!swimLiveCode);
            // watch lights go grey on their own
+        const laneReady = lane => { const r = swimReadyLive && swimReadyLive[lane]; return !!(r && String(r.ev) === String(swimActiveEvent) && String(r.ht) === String(swimActiveHeat)); };
         const timerOn = lane => { const t = swimTimersLive[lane] || (Array.isArray(swimTimersLive) ? swimTimersLive[lane] : null); return !!(t && heartbeatFresh(t.at)); };
 
         // Lane timer state (all roles)
@@ -5921,6 +5958,7 @@ ${html}</body></html>`);
                       activeEvent: swimActiveEvent,
                       activeHeat: swimActiveHeat,
                       results: null,
+                      ready: null,
                     }).catch(console.error);
                   }
                 }
@@ -6283,7 +6321,7 @@ ${html}</body></html>`);
                         rtdb.ref(`swimLive/${swimLiveCode}/heatResults/${swimActiveEvent}_${swimActiveHeat}`).set(hrs).catch(console.error);
                       }
                     }
-                    rtdb.ref(`swimLive/${swimLiveCode}`).update({ status: "waiting", startedAt: null, results: null }).catch(console.error);
+                    rtdb.ref(`swimLive/${swimLiveCode}`).update({ status: "waiting", startedAt: null, results: null, ready: null }).catch(console.error);
                   }
                   if (hIdx < ev.heats.length - 1) {
                     const nextHeat = ev.heats[hIdx + 1];
@@ -6845,10 +6883,10 @@ ${html}</body></html>`);
                     {swimView === "race" && (
                       <div>
                         {swimDayOpen && renderSwimDay()}
-                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
-                          <button onClick={() => setSwimDayOpen("swimmers")} style={{ ...btnStyle(TM.ink, true), minHeight: 42, padding: "0 12px", fontSize: 15, flex: "1 1 140px" }}>👥 Scratch swimmers & events</button>
-                          <button onClick={() => setSwimDayOpen("relays")} style={{ ...btnStyle(TM.ink, true), minHeight: 42, padding: "0 12px", fontSize: 15, flex: "1 1 100px" }}>Relays</button>
-                          <button onClick={() => setSwimDayOpen("combine")} style={{ ...btnStyle(TM.ink, true), minHeight: 42, padding: "0 12px", fontSize: 15, flex: "1 1 140px" }}>⇄ Combine events</button>
+                        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+                          <button onClick={() => setSwimDayOpen("swimmers")} style={{ ...btnStyle(TM.ink, true), minHeight: 44, padding: "0 6px", fontSize: 14, flex: 1, borderWidth: 2 }}>👥 Scratch</button>
+                          <button onClick={() => setSwimDayOpen("relays")} style={{ ...btnStyle(TM.ink, true), minHeight: 44, padding: "0 6px", fontSize: 14, flex: 1, borderWidth: 2 }}>🔁 Relays</button>
+                          <button onClick={() => setSwimDayOpen("combine")} style={{ ...btnStyle(TM.ink, true), minHeight: 44, padding: "0 6px", fontSize: 14, flex: 1, borderWidth: 2 }}>⇄ Combine</button>
                         </div>
                         {!activeEv || !activeHt ? (
                           <div>
@@ -6888,61 +6926,56 @@ ${html}</body></html>`);
                             <button style={{ ...btnStyle("#04613F", true), marginTop: 16 }} onClick={() => { setSwimSetupStep(0); setSwimView("setup"); }}>← Back to Setup</button>
                           </div>
                         ) : (
+                          (() => {
+                            // ── The race screen: one heat at a time, built for the pool deck.
+                            // Big START / Next button always in the same spot at the bottom.
+                            const lanesSorted = activeHt.lanes.slice().sort((a, b) => a.lane - b.lane);
+                            const named = lanesSorted.filter(l => l.name && !l.scratch);
+                            const waitingN = named.filter(l => l.finalMs == null).length;
+                            const lastIn = Math.max(0, ...named.filter(l => l.finalMs != null).map(l => l.finalMs));
+                            const missed = l => swimClockStarted && swimClockRunning && l.name && !l.scratch && !l.dq && l.finalMs == null
+                              && named.some(o => o.finalMs != null) && swimClockMs - lastIn > 3000;
+                            const placeOf = (() => {
+                              const fin = named.filter(l => l.finalMs != null && !l.dq).sort((a, b) => a.finalMs - b.finalMs);
+                              const m = {}; fin.forEach((l, i) => { m[l.lane] = i > 0 && fin[i - 1].finalMs === l.finalMs ? m[fin[i - 1].lane] : i + 1; });
+                              return m;
+                            })();
+                            const PLACE_BG = { 1: "#E8B923", 2: "#B8BEC6", 3: "#C9773B" };
+                            const nReady = named.filter(l => laneReady(l.lane)).length;
+                            const nPhone = named.filter(l => timerOn(l.lane)).length;
+                            const nOn = Array.from({ length: swimMeet.lanes || 8 }, (_, i) => i + 1).filter(n => timerOn(n)).length;
+                            const nextUp = swimNextUp(swimMeet, activeEv.eventNum, activeHt.heatNum);
+                            const firstLiveHeat = activeEv.heats.find(h => h.lanes.some(l => l.name && !l.scratch));
+                            const prevEv = (() => { const i = swimMeet.events.findIndex(e => e.eventNum === activeEv.eventNum);
+                              return swimMeet.events.slice(0, i).reverse().find(e => swimEvHasSwimmers(swimMeet, e)); })();
+                            const endNow = swimStartEnd(swimMeet, activeEv), endBefore = prevEv ? swimStartEnd(swimMeet, prevEv) : null;
+                            const showEnd = !swimClockStarted && endNow && endBefore && endNow !== endBefore && firstLiveHeat && firstLiveHeat.heatNum === activeHt.heatNum;
+                            const setLane = (lane, patch) => setSwimMeet(m => ({ ...m, events: m.events.map(ev => ev.eventNum !== activeEv.eventNum ? ev : { ...ev,
+                              heats: ev.heats.map(h => h.heatNum !== activeHt.heatNum ? h : { ...h, lanes: h.lanes.map(s => s.lane !== lane ? s : { ...s, ...patch }) }) }) }));
+                            const tapFinish = (sw, e) => { if (!sw.scratch && !sw.dq) recordFinish(activeEv.eventNum, activeHt.heatNum, sw.lane, eventEpoch(e)); };
+                            const roundBtn = (bg, fg, border) => ({ width: 56, minWidth: 56, height: 56, borderRadius: "50%", background: bg, color: fg, border: `2px solid ${border}`,
+                              cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 0, padding: 0, fontWeight: 800 });
+                            const smallBtn = (on, color) => ({ minWidth: 48, height: 44, padding: "0 8px", borderRadius: 8, fontSize: 14, fontWeight: 800, cursor: "pointer",
+                              background: on ? color : "#FFFFFF", color: on ? "#FFFFFF" : "#3D434B", border: `2px solid ${on ? color : "#C9C5BC"}` });
+                            const nextLabel = !nextUp ? "Finish the meet →" : nextUp.ev.eventNum === activeEv.eventNum ? "Next heat →" : "Next event →";
+                            const bigBar = { width: "100%", minHeight: 76, borderRadius: 12, fontSize: 24, fontWeight: 900, letterSpacing: 1, cursor: "pointer", border: "none", color: "#FFFFFF" };
+                            return (
                           <div>
-                            {/* Event / heat header */}
-                            <div style={{ ...S.card, marginBottom:10 }}>
-                              <div style={{ fontSize:14, color:"#3D434B", fontWeight:700, letterSpacing:1.2, textTransform:"uppercase" }}>
-                                Event {combinedLabel(swimMeet, activeEv)} &mdash; {[activeEv, ...swimMeet.events.filter(o => o.mergedInto === activeEv.eventNum)].map(x => `${x.gender} ${x.ageGroup}`).join(" + ")} {activeEv.distance} {activeEv.stroke}
+                            {/* Event / heat, and the live session as one small pill */}
+                            <div style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 8 }}>
+                              <div style={{ flex: 1, minWidth: 0, borderLeft: `5px solid ${TM.swim}`, paddingLeft: 10 }}>
+                                <div style={{ fontSize: 18, fontWeight: 900, lineHeight: 1.2 }}>
+                                  Event {combinedLabel(swimMeet, activeEv)} · {[activeEv, ...swimMeet.events.filter(o => o.mergedInto === activeEv.eventNum)].map(x => `${x.gender} ${x.ageGroup}`).join(" + ")} {activeEv.distance} {activeEv.stroke}
+                                </div>
+                                <div style={{ fontSize: 15, color: "#3D434B", fontWeight: 700 }}>Heat {heatIndex + 1} of {totalHeats}</div>
                               </div>
-                              <div style={{ fontSize:14, color:"#04613F", marginTop:2 }}>
-                                Heat {heatIndex + 1} of {totalHeats}
-                              </div>
+                              <button onClick={() => setSwimLiveOpen(o => !o)} aria-expanded={swimLiveOpen}
+                                style={{ flex: "0 0 auto", minHeight: 44, padding: "0 14px", borderRadius: 22, fontSize: 15, fontWeight: 900, cursor: "pointer",
+                                  background: swimLiveCode ? TM.swim : "#FFFFFF", color: swimLiveCode ? "#FFFFFF" : TM.swim, border: `2px solid ${TM.swim}` }}>
+                                📡 {swimLiveCode ? `${swimLiveCode} · ${nOn}` : "Go live"} {swimLiveOpen ? "▴" : "▾"}
+                              </button>
                             </div>
-
-                            {/* Clock */}
-                            <div style={{ background:"#FFFFFF", border:"2px solid #C9C5BC", borderRadius:8, padding:"20px 16px", textAlign:"center", marginBottom:14 }}>
-                              <div style={{ fontSize:52, fontWeight:700, letterSpacing:1.2, color: swimClockRunning ? "#0B3FCC" : "#0B0D10", fontVariantNumeric:"tabular-nums" }}>
-                                {formatSwimTime(swimClockMs)}
-                              </div>
-                              <div style={{ display:"flex", gap:10, justifyContent:"center", marginTop:12, flexWrap:"wrap" }}>
-                                {!swimClockStarted ? (<>
-                                  <details style={{ width: "100%", marginBottom: 4 }}>
-                                    <summary style={{ fontSize: 14, fontWeight: 700, color: "#3D434B", cursor: "pointer" }}>Start sound</summary>
-                                  <div style={{ width: "100%", display: "flex", gap: 8, alignItems: "center", justifyContent: "center", flexWrap: "wrap", marginTop: 8 }}>
-                                    <label style={{ fontSize: 14, fontWeight: 700 }}>Sound{" "}
-                                      <select defaultValue={startSoundChoice()} onChange={e => { try { localStorage.setItem("swim-start-sound", e.target.value); } catch (_) {} }}
-                                        style={{ fontSize: 15, padding: "6px 8px", borderRadius: 6, border: `2px solid ${TM.line}` }}>
-                                        {Object.entries(START_SOUNDS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-                                      </select>
-                                    </label>
-                                    <button onClick={() => playStartTone()} style={{ ...btnStyle(TM.ink, true), minHeight: 36, padding: "0 12px", fontSize: 14 }}>🔈 Test</button>
-                                  </div>
-                                  </details>
-                                  <button onClick={sayTakeYourMarks}
-                                    style={{ ...btnStyle(TM.ink, true), fontSize:16, padding:"12px 18px" }}>
-                                    🔊 Take your marks
-                                  </button>
-                                  <button onPointerDown={e => startAll(e)} onClick={e => { if (e.detail === 0) startAll(e); }} style={{ ...btnStyle("#0B3FCC"), fontSize:16, padding:"12px 40px", letterSpacing:1.2 }}>
-                                    ▶ START ALL
-                                  </button>
-                                </>) : (
-                                  <>
-                                    {/* Live, the lane phones time from the start signal and can't pause:
-                                        pausing here would put the host clock seconds behind theirs. */}
-                                    {!swimLiveCode && <button onClick={() => setSwimClockRunning(r => !r)}
-                                      style={{ ...btnStyle(swimClockRunning ? "#8A5A00" : "#0B3FCC"), fontSize:14, padding:"8px 20px" }}>
-                                      {swimClockRunning ? "⏸ Pause" : "▶ Resume"}
-                                    </button>}
-                                    <button onClick={restartHeat}
-                                      style={{ ...btnStyle("#B3001B", true), fontSize:14, padding:"8px 16px" }}>
-                                      ↺ Reset
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Live Session panel */}
+                            {swimLiveOpen && (
                             <div style={{ background:"#FFFFFF", border:"2px solid #C9C5BC", borderRadius:8, padding:"12px 14px", marginBottom:14 }}>
                               <div style={{ fontSize:14, fontWeight:700, letterSpacing:1.2, textTransform:"uppercase", color:"#3D434B", marginBottom:8 }}>📡 Live Session</div>
                               {!swimLiveCode ? (
@@ -7009,67 +7042,179 @@ ${html}</body></html>`);
                                 </div>
                               )}
                             </div>
+                            )}
 
-                            {/* Lane cards */}
-                            {activeHt.lanes.sort((a,b) => a.lane - b.lane).map(sw => {
-                              const finished = sw.finalMs != null;
-                              const isDq = sw.dq;
-                              const tOn = swimLiveCode && timerOn(sw.lane);
+                            {/* 25s ↔ 50s: the start moves to the other end of the pool */}
+                            {showEnd && (
+                              <div role="status" style={{ display: "flex", alignItems: "center", gap: 12, background: "#FFE9A8", border: "3px solid #8A5A00", borderRadius: 10, padding: "10px 12px", marginBottom: 10 }}>
+                                <svg width="64" height="34" viewBox="0 0 64 34" aria-hidden="true" style={{ flex: "0 0 auto" }}>
+                                  <rect x="1" y="1" width="62" height="32" rx="3" fill="#7FC4F0" stroke="#0B3FCC" strokeWidth="2" />
+                                  {[9, 17, 25].map(y => <line key={y} x1="4" x2="60" y1={y} y2={y} stroke="#FFFFFF" strokeWidth="1.5" strokeDasharray="3 2" />)}
+                                  <rect x={endNow === "far" ? 54 : 1} y="1" width="9" height="32" fill="#8A5A00" />
+                                </svg>
+                                <div style={{ fontWeight: 900, fontSize: 17, lineHeight: 1.25 }}>
+                                  {isRelayEv(activeEv) ? "Relay" : `${activeEv.distance}s`}: start at the OTHER end
+                                  <div style={{ fontSize: 14, fontWeight: 700 }}>{endNow === "far" ? "The far end, away from the timers." : "The timers' end."}</div>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Clock */}
+                            <div style={{ background: "#FFFFFF", border: "2px solid #C9C5BC", borderRadius: 10, padding: "8px 12px", marginBottom: 10 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                                {swimClockStarted && (
+                                  <button onClick={restartHeat} aria-label="Reset this heat" style={roundBtn("#EFEDE8", "#3D434B", "#C9C5BC")}>
+                                    <span style={{ fontSize: 22, lineHeight: 1 }}>↺</span><span style={{ fontSize: 11 }}>Reset</span>
+                                  </button>
+                                )}
+                                {swimClockStarted && !swimLiveCode && !swimAllIn && (
+                                  <button onClick={() => setSwimClockRunning(r => !r)} style={roundBtn("#FFFFFF", "#8A5A00", "#8A5A00")}>
+                                    <span style={{ fontSize: 18, lineHeight: 1 }}>{swimClockRunning ? "⏸" : "▶"}</span><span style={{ fontSize: 11 }}>{swimClockRunning ? "Pause" : "Resume"}</span>
+                                  </button>
+                                )}
+                                <div style={{ flex: 1, textAlign: swimClockStarted ? "right" : "left", fontSize: 46, fontWeight: 800, fontVariantNumeric: "tabular-nums",
+                                  color: swimClockRunning ? "#0B3FCC" : "#0B0D10", lineHeight: 1.1 }}>
+                                  {swimClockStarted && !swimClockRunning ? <span style={{ fontSize: 14, fontWeight: 800, color: "#3D434B", verticalAlign: "middle", marginRight: 8 }}>⏹ stopped</span> : null}
+                                  {formatSwimTime(swimClockMs)}
+                                </div>
+                              </div>
+                              {!swimClockStarted && (
+                                <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                                  <label style={{ flex: "1 1 150px", display: "flex", alignItems: "center", gap: 6, minHeight: 44, padding: "0 10px", borderRadius: 22, border: "2px solid #C9C5BC", fontSize: 14, fontWeight: 800 }}>
+                                    🔊
+                                    <select aria-label="Start sound" defaultValue={startSoundChoice()} onChange={e => { try { localStorage.setItem("swim-start-sound", e.target.value); } catch (_) {} }}
+                                      style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 800, border: "none", background: "transparent", padding: "8px 0" }}>
+                                      {Object.entries(START_SOUNDS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                                    </select>
+                                  </label>
+                                  <button onClick={() => playStartTone()} style={{ minHeight: 44, padding: "0 12px", borderRadius: 22, border: "2px solid #C9C5BC", background: "#FFFFFF", fontSize: 14, fontWeight: 800, cursor: "pointer" }}>🔈 Test</button>
+                                  <button onClick={sayTakeYourMarks} style={{ minHeight: 44, padding: "0 12px", borderRadius: 22, border: "2px solid #0B0D10", background: "#FFFFFF", fontSize: 14, fontWeight: 800, cursor: "pointer" }}>🗣 Take your marks</button>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Lanes */}
+                            {lanesSorted.map(sw => {
+                              const finished = sw.finalMs != null, isDq = sw.dq, tOn = swimLiveCode && timerOn(sw.lane), ready = swimLiveCode && laneReady(sw.lane);
+                              const miss = missed(sw);
+                              if (!sw.name) return null;
+                              const place = placeOf[sw.lane];
                               return (
-                                <div key={sw.lane} style={{ background: tOn ? "#CDEFD8" : "#EFEDE8", boxShadow: tOn ? "inset 0 0 0 3px #04613F" : "none", border: `2px solid ${swimHostClickerDetecting === sw.lane ? "#8A5A00" : finished ? "#C9C5BC" : isDq ? "#C9C5BC" : "#C9C5BC"}`, borderRadius:8, padding:"12px 14px", marginBottom:8 }}>
-                                  <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:8 }}>
-                                    <div style={{ background: swimLiveCode && timerOn(sw.lane) ? "#04613F" : "#EFEDE8", borderRadius:4, padding:"4px 10px", fontSize:14, fontWeight:700, color: swimLiveCode && timerOn(sw.lane) ? "#FFFFFF" : "#04613F", textAlign: "center" }}>
-                                      Lane {sw.lane}
-                                      {swimLiveCode && <div style={{ fontSize: 11, fontWeight: 800 }}>{timerOn(sw.lane) ? "● timer" : "no timer"}</div>}
-                                    </div>
-                                    <div style={{ flex:1 }}>
-                                      <div style={{ fontSize:14, fontWeight:600, color: isDq ? "#B3001B" : "#0B0D10" }}>
-                                        {sw.name || "(Empty Lane)"} {isDq && <span style={{ fontSize:14, color:"#B3001B" }}>DQ</span>}
+                                <div key={sw.lane} data-lane={sw.lane} style={{ background: miss ? "#FDE7EA" : "#FFFFFF", border: `2px solid ${miss ? TM.live : swimHostClickerDetecting === sw.lane ? "#8A5A00" : "#C9C5BC"}`,
+                                  borderRadius: 10, padding: "8px 10px", marginBottom: 6, opacity: sw.scratch ? 0.55 : 1 }}>
+                                  <div style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 44 }}>
+                                    <div style={{ width: 36, height: 36, minWidth: 36, borderRadius: "50%", background: "#0B0D10", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900, fontSize: 18 }}>{sw.lane}</div>
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                      <div style={{ fontSize: 17, fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textDecoration: sw.scratch ? "line-through" : "none", color: isDq ? TM.live : "#0B0D10" }}>{sw.name}</div>
+                                      <div style={{ fontSize: 13, color: "#3D434B", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                        {[sw.team, sw.age ? `${sw.age}` : "", sw.seedTime && sw.seedTime !== "NT" ? `seed ${sw.seedTime}` : ""].filter(Boolean).join(" · ")}
+                                        {sw.fromEvent && swimMeet.events.some(o => o.mergedInto === activeEv.eventNum) && (() => { const fe = swimMeet.events.find(o => o.eventNum === sw.fromEvent); return fe ? <span style={{ fontWeight: 800, color: TM.swim }}> · Ev {evLabel(fe)} {fe.ageGroup}</span> : null; })()}
                                       </div>
-                                      <div style={{ fontSize:14, color:"#3D434B" }}>{sw.team}{sw.age ? ` · Age ${sw.age}` : ""}{sw.seedTime && sw.seedTime !== "NT" ? ` · Seed: ${sw.seedTime}` : ""}
-                                        {sw.fromEvent && swimMeet.events.some(o => o.mergedInto === activeEv.eventNum) && (() => { const fe = swimMeet.events.find(o => o.eventNum === sw.fromEvent); return fe ? <span style={{ fontWeight: 800, color: TM.swim }}> · Ev {evLabel(fe)} {fe.ageGroup}</span> : null; })()}</div>
-                                      {(sw.legs || []).some(Boolean) && <div style={{ fontSize: 13, color: "#3D434B" }}>{(sw.legs || []).map((l, i) => l ? `${i + 1}. ${l.name}` : `${i + 1}. —`).join("  ")}</div>}
+                                      {(sw.legs || []).some(Boolean) && <div style={{ fontSize: 12, color: "#3D434B" }}>{(sw.legs || []).map((l, i) => l ? `${i + 1}. ${l.name}` : `${i + 1}. —`).join("  ")}</div>}
                                     </div>
-                                    <div style={{ fontSize:20, fontWeight:700, fontVariantNumeric:"tabular-nums", color: finished ? "#0B3FCC" : "#3D434B" }}>
-                                      {finished ? formatSwimTime(sw.finalMs) : "--:--.--"}
+                                    {/* What this lane is doing */}
+                                    {sw.scratch ? null : finished ? (
+                                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                        <div style={{ textAlign: "right" }}>
+                                          <div style={{ fontSize: 20, fontWeight: 900, color: isDq ? TM.live : "#0B3FCC", fontVariantNumeric: "tabular-nums" }}>{formatSwimTime(sw.finalMs)}</div>
+                                          {sw.typed && <div style={{ fontSize: 11, fontWeight: 800, color: "#8A5A00" }}>typed</div>}
+                                        </div>
+                                        {place && !swimClockRunning && <div style={{ width: 28, height: 28, borderRadius: "50%", background: PLACE_BG[place] || "#EFEDE8", border: "2px solid #0B0D10", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900, fontSize: 14 }}>{place}</div>}
+                                      </div>
+                                    ) : !swimClockStarted ? (
+                                      swimLiveCode ? (
+                                        <div title={ready ? "Timer is ready" : tOn ? "Timer phone connected" : "No timer phone"} style={{ width: 52, height: 48, borderRadius: 8, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+                                          background: ready ? "#04613F" : tOn ? "#0B3FCC" : "#FFFFFF", color: ready || tOn ? "#FFFFFF" : "#8A8F96", border: `2px ${ready || tOn ? "solid" : "dashed"} ${ready ? "#04613F" : tOn ? "#0B3FCC" : "#C9C5BC"}` }}>
+                                          <span style={{ fontSize: 18, lineHeight: 1 }}>{ready ? "✋" : tOn ? "📱" : "–"}</span>
+                                          <span style={{ fontSize: 10, fontWeight: 800 }}>{ready ? "ready" : tOn ? "phone" : "no phone"}</span>
+                                        </div>
+                                      ) : null
+                                    ) : tOn && !miss ? (
+                                      <span style={{ fontSize: 14, fontWeight: 800, color: "#3D434B" }}>swimming</span>
+                                    ) : !miss ? (
+                                      <button onPointerDown={e => tapFinish(sw, e)} onClick={e => { if (e.detail === 0) tapFinish(sw, e); }} disabled={isDq}
+                                        style={{ minWidth: 104, height: 48, borderRadius: 8, fontSize: 17, fontWeight: 900, letterSpacing: 1, cursor: "pointer", touchAction: "manipulation",
+                                          background: "#FFFFFF", color: "#0B3FCC", border: "3px solid #0B3FCC", opacity: isDq ? 0.4 : 1 }}>FINISH</button>
+                                    ) : null}
+                                    {swimClockStarted && !sw.scratch && <button onClick={() => toggleDq(activeEv.eventNum, activeHt.heatNum, sw.lane)} aria-pressed={!!isDq} style={smallBtn(isDq, TM.live)}>DQ</button>}
+                                    {!swimClockStarted && <button onClick={() => setLane(sw.lane, { scratch: !sw.scratch, finalMs: null })} aria-pressed={!!sw.scratch} style={smallBtn(sw.scratch, "#8A5A00")}>SCR</button>}
+                                  </div>
+                                  {miss && (
+                                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
+                                      <span style={{ fontSize: 14, fontWeight: 900, color: TM.live, flex: "0 0 auto" }}>⚠ no tap yet</span>
+                                      <button onPointerDown={e => tapFinish(sw, e)} onClick={e => { if (e.detail === 0) tapFinish(sw, e); }}
+                                        style={{ flex: 1, height: 48, borderRadius: 8, fontSize: 17, fontWeight: 900, letterSpacing: 1, cursor: "pointer", touchAction: "manipulation", background: TM.live, color: "#FFFFFF", border: "none" }}>FINISH</button>
+                                      <input key={`${activeEv.eventNum}-${activeHt.heatNum}-${sw.lane}`} inputMode="numeric" placeholder="type time" aria-label={`Type lane ${sw.lane} time`}
+                                        onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }}
+                                        onBlur={e => { const ms = parseTypedTime(e.target.value); if (ms != null) setLane(sw.lane, { finalMs: ms, typed: true }); }}
+                                        style={{ width: 108, height: 48, boxSizing: "border-box", borderRadius: 8, border: `2px solid ${TM.live}`, fontSize: 16, padding: "0 8px", textAlign: "right", fontVariantNumeric: "tabular-nums" }} />
                                     </div>
-                                  </div>
-                                  <div style={{ display:"flex", gap:8, justifyContent:"flex-end" }}>
-                                    {!tOn && <button
-                                      onPointerDown={e => { if (!sw.scratch) recordFinish(activeEv.eventNum, activeHt.heatNum, sw.lane, eventEpoch(e)); }}
-                                      onClick={e => { if (e.detail === 0 && !sw.scratch) recordFinish(activeEv.eventNum, activeHt.heatNum, sw.lane, eventEpoch(e)); }}
-                                      disabled={sw.scratch || isDq}
-                                      style={{ flex:1, padding:"10px", fontSize:14, fontWeight:700, letterSpacing:1, borderRadius:6, cursor: sw.scratch || isDq ? "default" : "pointer", background: finished ? "#EFEDE8" : "#EFEDE8", border: `2px solid ${finished ? "#0B3FCC" : "#C9C5BC"}`, color: finished ? "#0B3FCC" : "#0B0D10", opacity: sw.scratch || isDq ? 0.4 : 1 }}>
-                                      {finished ? `✓ ${formatSwimTime(sw.finalMs)}` : "FINISH"}
-                                    </button>}
-                                    <button onClick={() => toggleDq(activeEv.eventNum, activeHt.heatNum, sw.lane)}
-                                      style={{ padding:"10px 14px", fontSize:14, fontWeight:700, borderRadius:6, cursor:"pointer", background: isDq ? "#B3001B" : "#FFFFFF", border:`2px solid ${isDq ? "#B3001B" : "#C9C5BC"}`, color: isDq ? "#FFFFFF" : "#3D434B" }}>
-                                      DQ
-                                    </button>
-                                    <button onClick={() => setSwimMeet(m => ({...m, events: m.events.map(ev => ev.eventNum !== activeEv.eventNum ? ev : { ...ev, heats: ev.heats.map(h => h.heatNum !== activeHt.heatNum ? h : { ...h, lanes: h.lanes.map(s => s.lane !== sw.lane ? s : {...s, scratch: !s.scratch, finalMs: null}) }) }) }))}
-                                      style={{ padding:"10px 10px", fontSize:14, fontWeight:700, borderRadius:6, cursor:"pointer", background: sw.scratch ? "#8A5A00" : "#FFFFFF", border:`2px solid ${sw.scratch ? "#8A5A00" : "#C9C5BC"}`, color: sw.scratch ? "#FFFFFF" : "#3D434B" }}>
-                                      SCR
-                                    </button>
-                                  </div>
+                                  )}
                                 </div>
                               );
                             })}
 
-                            {/* Footer buttons */}
-                            <div style={{ display:"flex", gap:10, marginTop:16 }}>
-                              <button onClick={() => { setSwimSetupStep(0); setSwimView("setup"); }}
-                                style={{ ...btnStyle("#04613F", true), flex:1, fontSize:14 }}>
-                                ← Back to Setup
-                              </button>
-                              {swimAutoNext != null && (
-                                <button onClick={holdAutoNext} style={{ ...btnStyle("#8A5A00"), flex:1, fontSize:14 }}>✋ Wait</button>
+                            {lanesSorted.some(l => !l.name) && (
+                              <div style={{ fontSize: 14, color: "#3D434B", padding: "0 4px 4px" }}>
+                                Empty: lane{lanesSorted.filter(l => !l.name).length === 1 ? "" : "s"} {lanesSorted.filter(l => !l.name).map(l => l.lane).join(", ")}
+                              </div>
+                            )}
+
+                            {/* Who swims next, so you can call them while this heat swims */}
+                            {swimClockStarted && nextUp && (() => {
+                              const sameEv = nextUp.ev.eventNum === activeEv.eventNum;
+                              const hi = nextUp.ev.heats.findIndex(h => h.heatNum === nextUp.ht.heatNum);
+                              const ln = nextUp.ht.lanes.filter(l => l.name && !l.scratch).sort((a, b) => a.lane - b.lane);
+                              return (
+                                <div style={{ border: "2px dashed #0B3FCC", background: "#EEF3FF", borderRadius: 10, padding: "8px 12px", marginTop: 10 }}>
+                                  <div style={{ fontSize: 14, fontWeight: 900, color: "#0B3FCC", letterSpacing: 0.5 }}>
+                                    ⏭ UP NEXT · {sameEv ? "" : `Event ${evLabel(nextUp.ev)} · ${nextUp.ev.gender} ${nextUp.ev.ageGroup} ${nextUp.ev.distance} ${nextUp.ev.stroke} · `}Heat {hi + 1} of {nextUp.ev.heats.length}
+                                  </div>
+                                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px 12px", marginTop: 6 }}>
+                                    {ln.map(l => (
+                                      <div key={l.lane} style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, fontSize: 15 }}>
+                                        <span style={{ width: 22, height: 22, minWidth: 22, borderRadius: "50%", background: "#0B3FCC", color: "#FFFFFF", fontSize: 12, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center" }}>{l.lane}</span>
+                                        <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.name}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              );
+                            })()}
+
+                            {/* The one big button: always here, at the bottom, under your thumb */}
+                            <div aria-hidden="true" style={{ height: 130 }} />
+                            <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 50, background: "#FFFFFF", borderTop: "2px solid #C9C5BC", boxShadow: "0 -4px 16px rgba(0,0,0,0.08)" }}>
+                            <div style={{ maxWidth: 640, margin: "0 auto", padding: "8px 16px calc(10px + env(safe-area-inset-bottom))" }}>
+                              {!swimClockStarted ? (<>
+                                {swimLiveCode && (
+                                  <div style={{ display: "flex", justifyContent: "center", gap: 14, fontSize: 14, fontWeight: 800, marginBottom: 6 }}>
+                                    <span><span style={{ color: "#04613F" }}>●</span> {nReady} ready</span>
+                                    <span><span style={{ color: "#0B3FCC" }}>●</span> {nPhone} connected</span>
+                                  </div>
+                                )}
+                                <button onPointerDown={e => startAll(e)} onClick={e => { if (e.detail === 0) startAll(e); }}
+                                  style={{ ...bigBar, background: "#0B3FCC", fontSize: 28, touchAction: "manipulation" }}>▶ START</button>
+                              </>) : !swimAllIn ? (
+                                <div style={{ display: "flex", gap: 8 }}>
+                                  <div style={{ flex: 2, minHeight: 76, borderRadius: 12, background: "#EFEDE8", color: "#3D434B", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, fontWeight: 900, textAlign: "center", padding: "0 8px" }}>
+                                    Waiting for {waitingN} lane{waitingN === 1 ? "" : "s"}…
+                                  </div>
+                                  <button onClick={saveAndAdvance} style={{ flex: 1, minHeight: 76, borderRadius: 12, fontSize: 16, fontWeight: 900, cursor: "pointer", background: "#FFFFFF", color: "#0B0D10", border: "3px solid #0B0D10" }}>{nextLabel}</button>
+                                </div>
+                              ) : swimAutoNext != null ? (
+                                <div style={{ display: "flex", gap: 8 }}>
+                                  <button onClick={holdAutoNext} style={{ ...bigBar, flex: 1, background: "#8A5A00", fontSize: 22 }}>✋ Wait</button>
+                                  <button onClick={saveAndAdvance} style={{ ...bigBar, flex: 2, background: "#04613F", fontSize: 22 }}>{nextUp && nextUp.ev.eventNum !== activeEv.eventNum ? "Next event" : nextUp ? "Next heat" : "Finish"} in {swimAutoNext}</button>
+                                </div>
+                              ) : (
+                                <button onClick={saveAndAdvance} style={{ ...bigBar, background: "#04613F" }}>{nextLabel}</button>
                               )}
-                              <button onClick={saveAndAdvance}
-                                style={{ ...btnStyle("#0B3FCC"), flex:2, fontSize:14 }}>
-                                {swimAutoNext != null ? `Next heat in ${swimAutoNext}…` : "Save & Next Heat →"}
-                              </button>
+                            </div>
                             </div>
                           </div>
+                            );
+                          })()
                         )}
                       </div>
                     )}
@@ -7509,6 +7654,9 @@ ${html}</body></html>`);
               function laneStop(e) {
                 if (status !== "racing" || swimLaneFinished || !swimLaneSession.startedAt) return;
                 const finalMs = cutHundredth(Math.max(0, Math.round(eventEpoch(e) + SERVER_CLOCK.offset - swimLaneSession.startedAt)));
+                // READY turns into STOP at the start: a tap in the first 2 seconds is a
+                // ready-tap that landed late, not a finish (no race is that short).
+                if (finalMs < 2000) return;
                 if (navigator.vibrate) { try { navigator.vibrate(60); } catch (_) {} }
                 rtdb.ref(`swimLive/${swimLaneCode}/results/${swimLaneNum}`).update({ finalMs, ev: swimLaneSession.activeEvent ?? null, ht: swimLaneSession.activeHeat ?? null }).catch(console.error);
                 setSwimLaneFinished(true);
@@ -7660,7 +7808,24 @@ ${html}</body></html>`);
                         </div>
                       </div>
 
-                      {/* STOP button — big phone-friendly */}
+                      {/* Before the start the big button is ✋ I'M READY: the timer taps it and holds
+                          the phone up, so the host sees every lane is set. It turns into STOP in the
+                          same spot when the race starts, so nothing moves under the timer's thumb. */}
+                      {(() => {
+                        if (!(status === "waiting" && mySwimmer && mySwimmer.name && !mySwimmer.scratch && !swimLaneFinished)) return null;
+                        const r = swimLaneSession.ready && swimLaneSession.ready[swimLaneNum];
+                        const isReady = !!(r && String(r.ev) === String(swimLaneSession.activeEvent) && String(r.ht) === String(swimLaneSession.activeHeat));
+                        const ref = rtdb.ref(`swimLive/${swimLaneCode}/ready/${swimLaneNum}`);
+                        return (
+                          <button aria-pressed={isReady}
+                            onClick={() => (isReady ? ref.remove() : ref.set({ ev: swimLaneSession.activeEvent ?? null, ht: swimLaneSession.activeHeat ?? null, at: firebase.database.ServerValue.TIMESTAMP })).catch(console.error)}
+                            style={{ width: "100%", minHeight: "max(200px, 34vh)", padding: "24px 20px", borderRadius: 16, marginBottom: 16, cursor: "pointer", touchAction: "manipulation", userSelect: "none", WebkitUserSelect: "none",
+                              background: isReady ? "#FFFFFF" : "#04613F", color: "#04613F", border: "4px solid #04613F" }}>
+                            <div style={{ fontSize: 44, fontWeight: 900, letterSpacing: 1, color: isReady ? "#04613F" : "#FFFFFF" }}>{isReady ? "✓ READY" : "✋ I'M READY"}</div>
+                            <div style={{ fontSize: 17, fontWeight: 700, marginTop: 6, color: isReady ? "#04613F" : "#FFFFFF" }}>{isReady ? "Hold your phone up. This turns into STOP when the race starts." : "tap once, hold your phone up"}</div>
+                          </button>
+                        );
+                      })() || (
                       <button
                         disabled={status !== "racing" || swimLaneFinished}
                         onPointerDown={e => laneStop(e)}
@@ -7679,6 +7844,7 @@ ${html}</body></html>`);
                         }}>
                         {swimLaneFinished ? "✓ FINISH RECORDED" : "STOP"}
                       </button>
+                      )}
                       <div style={{ ...TM_CAPTION, textAlign: "center", marginTop: -8, marginBottom: 14 }}>
                         {swimLaneClockErr ? `Clock matched to the host within ±${swimLaneClockErr} ms` : "Matching clock to the host…"}
                       </div>

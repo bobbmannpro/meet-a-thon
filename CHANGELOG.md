@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-15 (evening)
+- Race screen rebuilt for the pool deck. One big button always sits in the same spot at the bottom: ▶ START, then "Waiting for N lanes…" (with a Next heat button beside it), then ✋ Wait and "Next heat in 3". Reset is a small round ↺ by the clock.
+- Lane rows are compact: a black lane circle, the name, team and age. Before the start each lane shows ✋ ready (green) or 📱 phone (blue) when live. After the finish it shows the time with a gold, silver or bronze place circle.
+- A lane whose phone hasn't tapped 3 seconds after the others turns red with "no tap yet", a FINISH button and a box to type the time from a stopwatch. A typed time is marked "typed".
+- While a heat swims, an Up next panel lists the next heat's lanes and names (or the next event's first heat), so you can call them early.
+- When the start moves ends (25s to 50s and back), a yellow notice with a pool picture says to start at the other end.
+- The live session is a small 📡 pill (code and how many timers are on); tap it to open the panel. The Scratch, Relays and Combine buttons share one row.
+- Lane timer phone: before the start the big button is ✋ I'M READY. The timer taps it and holds the phone up, and the host sees the lane go green. It turns into STOP in the same spot when the race starts; a tap in the first 2 seconds is ignored so a late ready-tap can't record a finish.
+- Side branch only; not live.
+
 ## 2026-12-15 (afternoon)
 - Results printout: Results → 📄 Meet results prints the whole meet in one of two looks, picked by tapping its picture: the Meet Manager look (one column, Last, First, seed, finals, points) or the swimmeet.studio look (two columns, a color band for each stroke, gold/silver/bronze place circles, a dot for each team). Events run one after another, each with one final list (no heat-by-heat list). The 🖨 Print Results button under one event uses the same look.
 - Race: once every swimmer in the heat has a time, the host clock stops at the last finish and the app moves to the next heat by itself after 3 seconds. A ✋ Wait button holds it there (to mark a DQ or fix a time).
