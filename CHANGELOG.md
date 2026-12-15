@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-15 (evening): team invites
+- Host page: a new Invite teams card with two buttons, Invite email and Invite walkthrough. Invite email shows everything on one page; Invite walkthrough goes one step at a time (pick teams, due date, send, who's turned in).
+- Teams keep their coach's email. Add a team once and invite it to any meet.
+- Each invited team gets its own link. Email opens your mail app with the link, the meet and the due date filled in; Link copies it.
+- The coach's page (no account): their swimmers are already listed from your team list, with best times as seeds. They tap events on a fixed 6-tile grid (Freestyle, Breaststroke, Backstroke, Butterfly, IM, Relays). A stroke with several events opens a list that floats over the page; a stroke with none is grayed out and says "No events under this tab." They can add swimmers or bring them in from a Team Manager .hy3, then press Submit. Submitting again replaces their entries.
+- Turned-in entries go straight into the meet and the meet seeds itself again. The Who's turned in board shows each team as turned in, opened, not opened, or not in after the due date.
+- Remind sends a reminder email to each team that isn't in. Finalize locks the entries, seeds once more and opens the printouts. Reopen undoes the lock.
+- Needs one new database rule (swimInvites) before it can go live; the rule is written out separately.
+- Side branch only; not live.
+
 ## 2026-12-15 (after going live)
 - Tested the live version end to end on a practice meet: 10 heats with 6 lane phones and a parent, both results printouts, labels, and every import and export.
 - Fixed: on a phone, the Meet Manager look's column names (Seed Time, Finals Time, Points) ran into each other. They now wrap onto two lines on small screens; the printed page is unchanged.
