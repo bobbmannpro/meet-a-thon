@@ -7685,7 +7685,7 @@ ${html}</body></html>`);
                                 <span style={{ fontWeight: 900, fontSize: 15 }}>Pick an event</span>
                                 <span style={{ fontSize: 12, fontWeight: 700, color: PD.sub }}>swipe for more →</span>
                               </div>
-                              <div role="listbox" aria-label="Event" style={{ display: "flex", gap: 6, overflowX: "auto", padding: "2px 2px 8px", margin: "0 -2px 6px", WebkitOverflowScrolling: "touch", scrollbarWidth: "thin" }}>
+                              <div role="listbox" aria-label="Event" style={{ display: "flex", gap: 8, overflowX: "auto", padding: "6px 6px 10px", margin: "-4px -6px 2px", WebkitOverflowScrolling: "touch", scrollbarWidth: "thin" }}>
                                 {swimMeet.events.map(ev => {
                                   const on = ev.eventNum === curEvNum;
                                   const k = strokeKey(ev.stroke), col = k === "Relay" ? TM.swim : STROKE_COLORS[k];

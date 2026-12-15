@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-15 (night)
+- Every host screen now has the "pool deck" look of the new race screen: white cards, coloured shapes, a word with every picture.
+- The host tabs moved to a bar at the bottom: Meets (blue), Setup (orange), Race (a big green circle) and Results (gold-brown). The tab you're on gets a ring. The race screen's big button now sits just above this bar.
+- Meets: a blue Continue card for the meet that's open (with how many events are swum), a big green New meet button, saved meets as cards with a month/day block (green and marked Done once the date has passed), and Load and Delete buttons with words. Swim teams, Past meets and Import & export are three picture tiles. The how-to video and the sample meet link are still there.
+- Setup is one page of five step cards instead of one step at a time. Each card shows a green check when it's done. Tap a card to open it; tap the same spot to close it. A big "Next: …" button sits at the bottom ("Go to race" at the end).
+- Events: Add event, Seed all, Ready-made and Import are four coloured buttons. Each event has a stroke colour (Free blue, Back teal, Breast orange, Fly purple, IM pink, relays striped). Hold the dotted grip and drag an event to change the running order. Tap an event to open Seed, + Swimmer, Start, Edit and Delete.
+- Who's swimming: an import card on top brings in a team's entries file. Teams have a colour dot and a count. Each swimmer row shows the team dot, an age box and a stroke-coloured chip for each event.
+- Results: pick an event from stroke-coloured chips that scroll sideways. Places show as circles (gold, silver, bronze, then white), and a DQ is a red row with its reason. A bar at the bottom has Print results, Print labels and Export for Meet Manager. Team scores, Enter times, per-event printing, the results look picker, ribbon label options and Meet's over are still there.
+- Side branch only; not live.
+
 ## 2026-12-15 (evening)
 - Race screen rebuilt for the pool deck. One big button always sits in the same spot at the bottom: ▶ START, then "Waiting for N lanes…" (with a Next heat button beside it), then ✋ Wait and "Next heat in 3". Reset is a small round ↺ by the clock.
 - Lane rows are compact: a black lane circle, the name, team and age. Before the start each lane shows ✋ ready (green) or 📱 phone (blue) when live. After the finish it shows the time with a gold, silver or bronze place circle.
