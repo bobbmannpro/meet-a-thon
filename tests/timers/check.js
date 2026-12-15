@@ -43,5 +43,18 @@ check("Tap time right after no sleep", tapAfterSleep(0) === 0, `off by ${tapAfte
 check("Tap time right after the phone slept 1.5 s", tapAfterSleep(1500) === 0, `off by ${tapAfterSleep(1500)} ms`);
 check("Tap time right after the phone slept 1 minute", Math.abs(tapAfterSleep(60000)) <= 15, `off by ${tapAfterSleep(60000)} ms`);
 
+// 5. The clock starts when the start tone comes out of the speaker, not at the tap.
+function toneLead(outputLatency, state = "running") {
+  const node = () => ({ connect() {}, gain: { value: 0, setValueAtTime() {}, linearRampToValueAtTime() {} }, frequency: { value: 0 }, start() {}, stop() {},
+    threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 0 }, attack: { value: 0 }, release: { value: 0 } });
+  function Ctx() { return { state, currentTime: 10, outputLatency, baseLatency: 0.01, destination: {}, resume() {},
+    createGain: node, createDynamicsCompressor: node, createOscillator: node }; }
+  const a = load(HTML, { Date: { now: () => 0 }, window: { AudioContext: Ctx }, localStorage: { getItem: () => null } });
+  return a.playStartTone();
+}
+check("Start tone on the phone speaker (20 ms): clock starts 25 ms after the tap", toneLead(0.02) === 25, `${toneLead(0.02)} ms`);
+check("Start tone on a Bluetooth speaker (200 ms): clock starts 205 ms after the tap", toneLead(0.2) === 205, `${toneLead(0.2)} ms`);
+check("Sound not ready: clock starts at the tap, as before", toneLead(0.2, "suspended") === null, `${toneLead(0.2, "suspended")}`);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;

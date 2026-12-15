@@ -2,7 +2,7 @@
 // code (syncServerClock) against a fake network. Phones can't be measured from here,
 // so the network, drift, touch and speaker figures below are assumptions, printed with
 // the results. Change them at the top and run again.
-// node tests/timers/sim.js [index.html] [runs]
+// node tests/timers/sim.js [index.html] [runs]     FIXED=1 node tests/timers/sim.js: with the 2026-12-15 fixes
 const path = require("path");
 const HTML = process.argv[2] || path.join(__dirname, "../../index.html");
 const RUNS = +process.argv[3] || 2000;
@@ -18,7 +18,7 @@ const NETS = {
 };
 const ASSUME = {
   clockDriftPpm: 20,          // phone clock speed error, ± parts per million
-  hostSyncAgoMin: process.env.HOST_RESYNC ? [0, 5] : [0, 120],   // the host matches its clock only at Go live; heats start 0-2 h later (HOST_RESYNC=1: before every heat, the proposed fix)
+  hostSyncAgoMin: (process.env.HOST_RESYNC || process.env.FIXED) ? [0, 5] : [0, 120],   // the host matches its clock only at Go live; heats start 0-2 h later (HOST_RESYNC=1: before every heat, the proposed fix)
   laneSyncAgoMin: [0, 5],     // lane phones re-match before every heat
   touchMs: [20, 60],          // finger to tap event, fixed per phone model
   touchJitterMs: 8,           // ± per tap
@@ -55,7 +55,9 @@ const r0 = x => Math.round(x);
     for (let h = 0; h < RUNS / 4; h++) {
       const hostSync = await measureOffset(net, 0);
       const hostDrift = uni(-1, 1) * ASSUME.clockDriftPpm * 1e-6 * uni(...ASSUME.hostSyncAgoMin) * 60000;
-      const startLag = uni(...ASSUME.startHandlerMs) + 5 + uni(...spkRange);   // clock starts this long before the tone is heard
+      // Before the fix the clock starts this long before the tone is heard. With the fix (FIXED=1) the clock
+      // starts at the tone, off only by how wrong the phone's own speaker-delay report is (assumed ±10 ms).
+      const startLag = process.env.FIXED ? uni(-10, 10) : uni(...ASSUME.startHandlerMs) + 5 + uni(...spkRange);
       const lanes = [];
       for (let l = 0; l < 6; l++) {
         const laneSync = await measureOffset(net, 0);

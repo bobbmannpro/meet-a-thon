@@ -26,7 +26,10 @@ for k, (pid, last, fn, g) in enumerate(people):
     body.append(D1[k])
     for who, code, rt in plan:
         if who != k: continue
-        e1, e2 = e_pair(code, rt); body += [fix_e1(e1, pid, last), e2]
+        e1, e2 = e_pair(code, rt)
+        if who == 0 and rt == "P": e1 = put(e1, 14, ann_final[14:42])   # Ann's prelim is the same event as her final
+        e1 = fix_e1(e1, pid, last); body += [e1, e2]
+        if who == 0 and rt == "F": ann_final = e1
 # one relay with splits between F2 and F3, legs are the four swimmers
 i = first(lambda l: l.startswith("F1") and src[src.index(l)+2].startswith("G1"))
 f1, f2, g1, f3 = src[i], src[i+1], src[i+2], src[i+3]

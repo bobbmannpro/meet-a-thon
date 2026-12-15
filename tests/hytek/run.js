@@ -1,7 +1,9 @@
 // Run every real Hy-Tek file through each importer in index.html and compare
 // with counts read straight from the file's records.
 const fs = require("fs"), path = require("path");
-const A = require("./app.js");
+const os = require("os"), tmpApp = path.join(os.tmpdir(), "swimmeet-app-" + process.pid + ".js");
+require("child_process").execFileSync("node", [path.join(__dirname, "extract.js"), path.join(__dirname, "../../index.html"), tmpApp]);
+const A = require(tmpApp);
 const dir = process.argv[2];
 const out = [];
 const sum = arr => arr.reduce((a, b) => a + b, 0);

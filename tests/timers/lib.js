@@ -16,11 +16,11 @@ function extract(src, name) {
     if ("{[(".includes(c)) depth++; else if ("}])".includes(c)) depth--;
     else if (c === ";" && depth === 0) return src.slice(start, i + 1); }
 }
-const NAMES = ["formatSwimTime", "parseSeedTime", "parseTypedTime", "officialTime", "tiePlace", "tiePoints",
-  "syncServerClock", "eventEpoch"];
+const NAMES = ["cutHundredth", "formatSwimTime", "parseSeedTime", "parseTypedTime", "officialTime", "tiePlace", "tiePoints",
+  "syncServerClock", "eventEpoch", "primeStartAudio", "START_SOUNDS", "startSoundChoice", "playStartTone"];
 module.exports = function load(htmlPath, globals = {}) {
   const src = fs.readFileSync(htmlPath, "utf8");
-  const code = NAMES.map(n => extract(src, n)).join("\n\n") +
+  const code = "let startAudio = null;\n" + NAMES.map(n => extract(src, n)).join("\n\n") +
     "\nthis.app = {" + NAMES.join(",") + "};";
   const ctx = vm.createContext({ Math, String, Number, Object, Array, Promise, JSON, console, ...globals });
   vm.runInContext(code, ctx);
