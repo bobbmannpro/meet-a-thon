@@ -1862,7 +1862,19 @@ ${head}${resultsReportHtml(meet, events, style)}</body></html>`);
       }
 
       // ── Who's swimming: teams, swimmers, events and relays (phone-first) ──
-      function SwimEntriesPanel({ meet, setMeet, athletes, saveAthletes, teamLib, onManageTeams }) {
+      function SwimEntriesPanel({ meet, setMeet, athletes, saveAthletes, teamLib, onManageTeams, onImportEntries, onOpenFiles }) {
+        const entryFileRef = useRef(null);
+        const [impMsg, setImpMsg] = useState(null);
+        const [impBusy, setImpBusy] = useState(false);
+        async function importEntries(files) {
+          if (!onImportEntries || !files.length) return;
+          setImpBusy(true); setImpMsg(null);
+          try { setImpMsg(await onImportEntries(files)); }
+          catch (e) { setImpMsg({ ok: false, text: (e && e.message) || "Couldn't read that file." }); }
+          setImpBusy(false);
+        }
+        const teamOrder = (meet.teams || []).map(t => t.code);
+        const teamCount = code => (meet.meetEntries || []).filter(e => e.team === code).length;
         const teams = meet.teams || [];
         const [team, setTeamRaw] = useState(() => { try { return localStorage.getItem("swim-my-team") || ""; } catch (_) { return ""; } });
         const setTeam = c => { setTeamRaw(c); try { localStorage.setItem("swim-my-team", c); } catch (_) {} };
@@ -1953,14 +1965,47 @@ ${head}${resultsReportHtml(meet, events, style)}</body></html>`);
 
         return (
           <div>
+            {/* Bring in a team's entries: a file picture, one button */}
+            {onImportEntries && (
+              <div style={{ border: `2px dashed ${TM.run}`, background: "#F1F8F3", borderRadius: 12, padding: "10px 12px", marginBottom: 12, display: "flex", alignItems: "center", gap: 12 }}>
+                <svg width="40" height="48" viewBox="0 0 40 48" aria-hidden="true" style={{ flex: "none" }}>
+                  <path d="M4 2h22l10 10v32a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#FFFFFF" stroke={TM.run} strokeWidth="3" strokeLinejoin="round" />
+                  <path d="M26 2v10h10" fill="none" stroke={TM.run} strokeWidth="3" strokeLinejoin="round" />
+                  <rect x="5" y="30" width="22" height="11" rx="2" fill={TM.run} />
+                  <text x="16" y="38.5" textAnchor="middle" fontSize="8" fontWeight="900" fill="#FFFFFF" fontFamily="Arial, sans-serif">.hy3</text>
+                </svg>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 900, fontSize: 15, lineHeight: 1.15 }}>Bring in a team's entries</div>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: TM.inkMuted, marginTop: 2 }}>Hy-Tek .hy3 / .zip, or an entries file from this app</div>
+                </div>
+                <input ref={entryFileRef} type="file" multiple accept=".zip,.hy3,.json,.ZIP,.HY3" style={{ display: "none" }}
+                  onChange={e => { const f = Array.from(e.target.files || []); e.target.value = ""; importEntries(f); }} />
+                <button onClick={() => entryFileRef.current && entryFileRef.current.click()} disabled={impBusy || !meet.events.length}
+                  style={{ flex: "none", minHeight: 48, borderRadius: 24, border: "none", background: TM.run, color: "#FFFFFF", fontSize: 14, fontWeight: 900, padding: "0 14px",
+                           cursor: "pointer", display: "flex", alignItems: "center", gap: 6, opacity: impBusy || !meet.events.length ? 0.5 : 1 }}>
+                  <PdIcon name="up" size={18} width={2.8} />{impBusy ? "Reading…" : "Choose file"}</button>
+              </div>
+            )}
+            {onImportEntries && !meet.events.length && <div style={{ ...TM_CAPTION, margin: "-6px 0 12px" }}>Add the events first (step 3) — entries go into events.</div>}
+            {impMsg && (
+              <div role="status" style={{ ...rowStyle(impMsg.ok ? TM.run : TM.live), marginBottom: 12, fontSize: 15, fontWeight: 700 }}>{impMsg.ok ? "✓ " : "✕ "}{impMsg.text}</div>
+            )}
+
             {/* Teams */}
             <div style={{ ...rowStyle(), marginBottom: 12 }}>
               <div style={TM_LABEL}>Teams in this meet</div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
                 {teams.map(t => (
-                  <button key={t.code} onClick={() => setTeam(t.code)} aria-pressed={cur === t.code} style={chip(cur === t.code)} title={t.name}>{t.code}</button>
+                  <button key={t.code} onClick={() => setTeam(t.code)} aria-pressed={cur === t.code} title={t.name}
+                    style={{ minHeight: 44, borderRadius: 22, padding: "0 12px", fontSize: 14, fontWeight: 800, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 7,
+                             background: cur === t.code ? TM.ink : "#FFFFFF", color: cur === t.code ? "#FFFFFF" : TM.ink, border: `2px solid ${cur === t.code ? TM.ink : TM.line}` }}>
+                    <span style={{ width: 12, height: 12, borderRadius: "50%", background: teamDot(t.code, teamOrder), flex: "none", boxShadow: "0 0 0 2px #FFFFFF" }} />
+                    {t.name && t.name !== t.code ? t.name : t.code}
+                    <span style={{ fontWeight: 900, opacity: 0.8 }}>{teamCount(t.code)}</span>
+                  </button>
                 ))}
-                <button onClick={() => setNewTeam({ code: "" })} style={{ ...btnStyle(TM.ink, true), minHeight: 40, padding: "0 14px", fontSize: 15 }}>+ Team</button>
+                <button onClick={() => setNewTeam({ code: "" })} style={{ minHeight: 44, borderRadius: 22, padding: "0 14px", fontSize: 14, fontWeight: 900, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5,
+                  background: "#FFFFFF", color: TM.swim, border: `2px solid ${TM.swim}` }}><PdIcon name="plus" size={16} width={3} />Team</button>
               </div>
               {cur && <div style={{ ...TM_CAPTION, marginTop: 6 }}>Working on <b>{swimTeamName(meet, cur)}</b> ({cur})</div>}
               {newTeam && (() => {
@@ -1995,9 +2040,12 @@ ${head}${resultsReportHtml(meet, events, style)}</body></html>`);
             {!cur ? (
               <div style={{ ...rowStyle(TM.warn), fontSize: 15, fontWeight: 700 }}>Add your team first (+ Team). Teams are made once in Swim Teams.</div>
             ) : (<>
-              <div role="tablist" style={{ display: "flex", gap: 6, marginBottom: 12 }}>
-                {[["swimmers", "By swimmer"], ["events", "By event"], ["relays", "Relays"]].map(([k, l]) => (
-                  <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} style={{ ...chip(tab === k), flex: 1 }}>{l}</button>
+              <div role="tablist" style={{ display: "flex", gap: 3, marginBottom: 12, background: "#FFFFFF", border: `2px solid ${TM.line}`, borderRadius: 12, padding: 3 }}>
+                {[["swimmers", "By swimmer", "people"], ["events", "By event", "setup"], ["relays", "Relays", null]].map(([k, l, ic]) => (
+                  <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+                    style={{ flex: 1, minWidth: 0, minHeight: 46, borderRadius: 9, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center", gap: 4, whiteSpace: "nowrap", padding: "0 4px",
+                             background: tab === k ? TM.swim : "transparent", color: tab === k ? "#FFFFFF" : TM.inkMuted }}>
+                    {ic ? <PdIcon name={ic} size={17} /> : <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M2 9c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2M2 15c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2" /></svg>}{l}</button>
                 ))}
               </div>
 
@@ -2010,14 +2058,29 @@ ${head}${resultsReportHtml(meet, events, style)}</body></html>`);
                     const ent = entryOf(sw);
                     const n = ent ? (ent.events || []).length : 0;
                     const quals = indivEvents.filter(ev => swimQualifies(sw, ev, ageDate, false));
+                    const evs = ent ? (ent.events || []).map(x => meet.events.find(e => e.eventNum === x.eventNum)).filter(Boolean) : [];
+                    const g = String(sw.gender || "");
                     return (
-                      <div key={key} style={{ ...rowStyle(open ? TM.swim : undefined), marginBottom: 8 }}>
-                        <button onClick={() => setOpenSw(open ? null : key)} aria-expanded={open} style={{ all: "unset", cursor: "pointer", display: "flex", width: "100%", alignItems: "center", gap: 8 }}>
-                          <span style={{ flex: 1 }}>
-                            <span style={{ display: "block", fontSize: 16, fontWeight: 800 }}>{sw.name}</span>
-                            <span style={{ ...TM_CAPTION }}>{sw.gender || "?"}{age != null ? ` · ${age}` : " · age?"} · {n} event{n === 1 ? "" : "s"}</span>
+                      <div key={key} style={{ background: "#FFFFFF", border: `2px solid ${open ? TM.swim : TM.line}`, borderRadius: 10, padding: "8px 10px", marginBottom: 6 }}>
+                        <button onClick={() => setOpenSw(open ? null : key)} aria-expanded={open} style={{ all: "unset", boxSizing: "border-box", cursor: "pointer", display: "flex", width: "100%", alignItems: "center", gap: 9, minHeight: 44 }}>
+                          <span aria-hidden="true" style={{ width: 13, height: 13, borderRadius: "50%", background: teamDot(cur, teamOrder), flex: "none" }} />
+                          <span aria-label={age != null ? `Age ${age}` : "Age not known"} style={{ width: 38, height: 38, borderRadius: 10, border: `2px solid ${TM.line}`, flex: "none", boxSizing: "border-box",
+                            display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", lineHeight: 1 }}>
+                            <span style={{ fontSize: 16, fontWeight: 900 }}>{age != null ? age : "?"}</span>
+                            <span style={{ fontSize: 8, fontWeight: 900, color: TM.inkMuted, marginTop: 1 }}>{/^g|^f|^w/i.test(g) ? "GIRL" : /^b|^m/i.test(g) ? "BOY" : "AGE"}</span>
                           </span>
-                          <span aria-hidden="true">{open ? "▲" : "▼"}</span>
+                          <span style={{ flex: 1, minWidth: 0 }}>
+                            <span style={{ display: "block", fontSize: 16, fontWeight: 900 }}>{sw.name}</span>
+                            <span style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
+                              {evs.length ? evs.map(ev => <StrokeChip key={ev.eventNum} stroke={ev.stroke}>{isRelayEv(ev) ? `#${evLabel(ev)} Relay` : `${ev.distance} ${strokeKey(ev.stroke)}`}</StrokeChip>)
+                                : <span style={{ ...TM_CAPTION, fontSize: 12 }}>No events yet · tap to enter</span>}
+                            </span>
+                          </span>
+                          <span style={{ flex: "none", fontSize: 11, fontWeight: 900, color: open ? TM.swim : TM.inkMuted, width: 38, textAlign: "center" }}>
+                            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"
+                              style={{ display: "block", margin: "0 auto", transform: open ? "rotate(180deg)" : "none" }}><path d="M5 9l7 7 7-7" /></svg>
+                            {open ? "Close" : "Open"}
+                          </span>
                         </button>
                         {open && (
                           <div style={{ marginTop: 8 }}>
@@ -2050,7 +2113,9 @@ ${head}${resultsReportHtml(meet, events, style)}</body></html>`);
                       </div>
                     </div>
                   ) : (
-                    <button onClick={() => setNewSw({ name: "", gender: "Girls", age: "", dob: "" })} style={{ ...btnStyle(TM.ink, true), width: "100%", fontSize: 15 }}>+ New {cur} swimmer</button>
+                    <button onClick={() => setNewSw({ name: "", gender: "Girls", age: "", dob: "" })}
+                      style={{ width: "100%", minHeight: 58, borderRadius: 14, border: "none", background: TM.run, color: "#FFFFFF", fontSize: 19, fontWeight: 900, cursor: "pointer",
+                               display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 4 }}><PdIcon name="plus" size={22} width={3} />Add {cur} swimmer</button>
                   )}
                 </div>
               )}
@@ -6452,6 +6517,115 @@ ${html}</body></html>`);
                   row: { display:"flex", gap:8, alignItems:"center" }
                 };
 
+                // Files: import / export helpers, shared by Import & export and Who's swimming.
+                const myTeam = (() => { try { return localStorage.getItem("swim-my-team") || ""; } catch (_) { return ""; } })();
+                const setMyTeam = c => { try { localStorage.setItem("swim-my-team", c); } catch (_) {} setSwimFilesTick(t => t + 1); };
+                const ensureUid = () => { if (swimMeet.meetUid) return swimMeet; const m = { ...swimMeet, meetUid: newId("meet") }; setSwimMeet(m); return m; };
+                const nm = safeFileName(swimMeet.meetName);
+                async function filesImport(section, files) {
+                  let lib = swimAthletes, teamsAcc = [...swimTeamLib];
+                  const out = [];
+                  let libChanged = false;
+                  const mine = () => { try { return localStorage.getItem("swim-my-team") || ""; } catch (_) { return ""; } };
+                  const addTeam = t => { if (t && t.code && !teamsAcc.some(x => x.code === t.code)) teamsAcc.push({ code: t.code, name: t.name.replace(/\b\w+/g, w => w[0].toUpperCase() + w.slice(1).toLowerCase()) }); };
+                  for (const file of files) {
+                    if (/\.json$/i.test(file.name)) {
+                      let d = null; try { d = JSON.parse(await file.text()); } catch (_) {}
+                      if (d && ["swimmeet.studio", "Meet-a-thon", "Timeathon"].includes(d.app) && d.kind === "athletes") {
+                        asList(d.teams).forEach(addTeam);
+                        const inc = asList(d.athletes);
+                        const r1 = addAthletesToLibrary(lib, inc);
+                        const swims = inc.flatMap(a => asList(a.results).map(r => ({ ...r, name: a.name, firstName: a.firstName, lastName: a.lastName, team: a.team, gender: a.gender, dob: a.dob })));
+                        const r2 = addSwimsToAthletes(r1.athletes, swims);
+                        lib = r2.athletes; libChanged = true;
+                        out.push(`${r1.added} new athletes, ${r1.updated} updated, ${r2.added} times`);
+                      } else { const r = await importMeetJson(file); if (!r.ok) return r; out.push(r.text); }
+                      continue;
+                    }
+                    if (/\.csv$/i.test(file.name)) {
+                      const rows = (await file.text()).split(/\r?\n/).filter(Boolean).map(l => (l.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || []).map(c => c.replace(/,$/, "").replace(/^"|"$/g, "").replace(/""/g, '"').trim()));
+                      const h = (rows.shift() || []).map(x => x.toLowerCase());
+                      const col = (...ks) => h.findIndex(x => ks.some(k => x.includes(k)));
+                      const [cl, cf, cg, cb, ct] = [col("last"), col("first"), col("gender", "sex"), col("birth", "dob"), col("team code", "team")];
+                      const inc = rows.filter(r => r[cl] || r[cf]).map(r => { const g = (r[cg] || "").toUpperCase(); const b = r[cb] || "";
+                        const dob = /^\d{4}-\d\d-\d\d$/.test(b) ? b : (b.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/) ? b.replace(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, (_, m, d, y) => `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`) : null);
+                        return { name: `${r[cf] || ""} ${r[cl] || ""}`.trim(), firstName: r[cf] || "", lastName: r[cl] || "", gender: g.startsWith("F") || g.startsWith("G") ? "Girls" : g ? "Boys" : "", dob, team: (r[ct] || mine() || "").toUpperCase() }; });
+                      const r1 = addAthletesToLibrary(lib, inc); lib = r1.athletes; libChanged = true;
+                      out.push(`${r1.added} new athletes, ${r1.updated} updated from ${file.name}`);
+                      continue;
+                    }
+                    let texts;
+                    try { texts = await hytekTexts(file); } catch (_) { return { ok: false, text: `Couldn't open ${file.name}.` }; }
+                    if (!texts.length) { out.push(`Nothing Hy-Tek in ${file.name}`); continue; }
+                    for (const { name, text } of texts) {
+                      if (/\.hyv$/i.test(name)) {
+                        if (section !== "events") { out.push(`${name} is an events file — import it under Events`); continue; }
+                        let hv; try { hv = parseHyv(text); } catch (e) { return { ok: false, text: e.message }; }
+                        useMeetEvents(hv, hv.meetName || name, "Imported");
+                        out.push(`${hv.events.length} events from “${hv.meetName || name}”`);
+                        continue;
+                      }
+                      const hy3 = /\.hy3$/i.test(name);
+                      const pz = hy3 ? parseHytekHy3(text) : parseSdifResults(text);
+                      if (section === "entries") {
+                        if (!hy3 && texts.some(x => /\.hy3$/i.test(x.name))) continue; // the .hy3 beside it carries the entries
+                        if (!hy3 || !pz.entries.length) { out.push(`${name} has no entries`); continue; }
+                        const t = pz.teams[0] || { code: "TEAM", name: "Team" };
+                        const byLabel = Object.fromEntries(swimMeet.events.map(ev => [evLabel(ev).toUpperCase(), ev]));
+                        const ents = {}; let missing = 0;
+                        pz.entries.forEach(x => {
+                          const ev = byLabel[String(x.eventLabel).toUpperCase()];
+                          if (!ev) { missing++; return; }
+                          const k = normName(x.name);
+                          ents[k] = ents[k] || { id: newId("me"), athleteId: null, name: x.name, firstName: x.firstName, lastName: x.lastName, team: t.code, gender: x.gender, age: x.age, dob: x.dob, events: [] };
+                          ents[k].events.push({ eventNum: ev.eventNum, seedMs: x.seedMs, seedTime: x.seedMs ? formatSwimTime(x.seedMs) : "NT" });
+                        });
+                        const list = Object.values(ents);
+                        setSwimMeet(m => syncEventEntries({ ...m, teams: [...(m.teams || []).filter(x => x.code !== t.code), { code: t.code, name: t.name }],
+                          meetEntries: [...(m.meetEntries || []).filter(e => e.team !== t.code), ...list] }));
+                        out.push(`${t.name}: ${list.length} swimmers, ${list.reduce((n, e) => n + e.events.length, 0)} entries${missing ? ` (${missing} for events not in this meet)` : ""}`);
+                        continue;
+                      }
+                      // athletes or results: one team in the file → bring it in; several →
+                      // only my team / teams already in Swim Teams.
+                      const fileTeams = pz.teams.map(t => t.code);
+                      const keep = new Set(fileTeams.length <= 1 ? fileTeams
+                        : fileTeams.filter(c => c === mine() || teamsAcc.some(t => t.code === c)));
+                      if (!keep.size) { out.push(`${name}: ${fileTeams.length} teams in this file — pick My team above (or make your team in Athletes) so only your swimmers come in`); continue; }
+                      pz.teams.filter(t => keep.has(t.code)).forEach(addTeam);
+                      const people = (pz.athletes || pz.swims).filter(a => keep.has(a.team));
+                      const r1 = addAthletesToLibrary(lib, people);
+                      const r2 = addSwimsToAthletes(r1.athletes, pz.swims.filter(sw => keep.has(sw.team)));
+                      lib = r2.athletes; libChanged = true;
+                      out.push(`${[...keep].join(", ")}: ${r1.added} new athletes, ${r2.added} times${pz.meetName ? ` (${pz.meetName})` : ""}`);
+                    }
+                  }
+                  if (libChanged) persistSwimAthletes(lib);
+                  if (teamsAcc.length !== swimTeamLib.length) persistSwimTeams(teamsAcc);
+                  return { ok: true, text: out.join(" · ") || "Nothing to import." };
+                }
+                async function filesExport(section, fmt, team) {
+                  const m = ensureUid();
+                  const save = async (fname, text, type) => {
+                    const how = await shareOrDownload(fname, text);
+                    return how === "cancelled" ? null : { ok: true, text: how === "shared" ? `Shared ${fname}.` : `Saved “${fname}” — send it by text or email.` };
+                  };
+                  if (section === "athletes") {
+                    const list = team ? swimAthletes.filter(a => sameTeam(a.team, team)) : swimAthletes;
+                    const tname = team ? safeFileName((swimTeamLib.find(t => t.code === team) || {}).name || team) : "All teams";
+                    if (fmt === "csv") return save(`${tname} - athletes.csv`, athletesCsv(list, swimTeamLib));
+                    return save(`${tname} - athletes.json`, JSON.stringify({ app: "swimmeet.studio", kind: "athletes", version: 1, teams: swimTeamLib.filter(t => !team || t.code === team), athletes: list }, null, 1));
+                  }
+                  if (section === "events") {
+                    if (fmt === "hyv") { exportMeetEvents(); return { ok: true, text: "Saved the Hy-Tek events file (.hyv)." }; }
+                    return save(`${nm} - events.json`, meetFileText(m, "meet"));
+                  }
+                  if (section === "entries") return save(`${nm} - ${team} entries.json`, meetFileText(m, "entries", team));
+                  if (section === "program") return save(`${nm} - program.json`, meetFileText(m, "program"));
+                  if (section === "results") return save(`${nm} - results.json`, JSON.stringify({ app: "swimmeet.studio", kind: "results", version: 1,
+                    meet: { meetName: m.meetName, date: m.date || null, meetUid: m.meetUid || null }, swims: meetSwims(m) }, null, 1));
+                  return null;
+                }
                 const swimTabStyle = (active) => ({ ...segStyle(active), flex: "0 0 auto", padding: "0 16px" });
 
                 return (
@@ -7014,7 +7188,8 @@ ${html}</body></html>`);
                           )}
                           {st === 4 && (
                             <>
-                        <SwimEntriesPanel meet={swimMeet} setMeet={setSwimMeet} athletes={swimAthletes} saveAthletes={persistSwimAthletes} teamLib={swimTeamLib} onManageTeams={() => setSwimView("athletes")} />
+                        <SwimEntriesPanel meet={swimMeet} setMeet={setSwimMeet} athletes={swimAthletes} saveAthletes={persistSwimAthletes} teamLib={swimTeamLib} onManageTeams={() => setSwimView("athletes")}
+                          onImportEntries={files => filesImport("entries", files)} onOpenFiles={() => setSwimView("files")} />
                             </>
                           )}
                           {st === 5 && (
@@ -7668,114 +7843,6 @@ ${html}</body></html>`);
 
                     {/* ── DEVICES ── */}
                     {swimView === "files" && (() => {
-                      const myTeam = (() => { try { return localStorage.getItem("swim-my-team") || ""; } catch (_) { return ""; } })();
-                      const setMyTeam = c => { try { localStorage.setItem("swim-my-team", c); } catch (_) {} setSwimFilesTick(t => t + 1); };
-                      const ensureUid = () => { if (swimMeet.meetUid) return swimMeet; const m = { ...swimMeet, meetUid: newId("meet") }; setSwimMeet(m); return m; };
-                      const nm = safeFileName(swimMeet.meetName);
-                      async function filesImport(section, files) {
-                        let lib = swimAthletes, teamsAcc = [...swimTeamLib];
-                        const out = [];
-                        let libChanged = false;
-                        const mine = () => { try { return localStorage.getItem("swim-my-team") || ""; } catch (_) { return ""; } };
-                        const addTeam = t => { if (t && t.code && !teamsAcc.some(x => x.code === t.code)) teamsAcc.push({ code: t.code, name: t.name.replace(/\b\w+/g, w => w[0].toUpperCase() + w.slice(1).toLowerCase()) }); };
-                        for (const file of files) {
-                          if (/\.json$/i.test(file.name)) {
-                            let d = null; try { d = JSON.parse(await file.text()); } catch (_) {}
-                            if (d && ["swimmeet.studio", "Meet-a-thon", "Timeathon"].includes(d.app) && d.kind === "athletes") {
-                              asList(d.teams).forEach(addTeam);
-                              const inc = asList(d.athletes);
-                              const r1 = addAthletesToLibrary(lib, inc);
-                              const swims = inc.flatMap(a => asList(a.results).map(r => ({ ...r, name: a.name, firstName: a.firstName, lastName: a.lastName, team: a.team, gender: a.gender, dob: a.dob })));
-                              const r2 = addSwimsToAthletes(r1.athletes, swims);
-                              lib = r2.athletes; libChanged = true;
-                              out.push(`${r1.added} new athletes, ${r1.updated} updated, ${r2.added} times`);
-                            } else { const r = await importMeetJson(file); if (!r.ok) return r; out.push(r.text); }
-                            continue;
-                          }
-                          if (/\.csv$/i.test(file.name)) {
-                            const rows = (await file.text()).split(/\r?\n/).filter(Boolean).map(l => (l.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || []).map(c => c.replace(/,$/, "").replace(/^"|"$/g, "").replace(/""/g, '"').trim()));
-                            const h = (rows.shift() || []).map(x => x.toLowerCase());
-                            const col = (...ks) => h.findIndex(x => ks.some(k => x.includes(k)));
-                            const [cl, cf, cg, cb, ct] = [col("last"), col("first"), col("gender", "sex"), col("birth", "dob"), col("team code", "team")];
-                            const inc = rows.filter(r => r[cl] || r[cf]).map(r => { const g = (r[cg] || "").toUpperCase(); const b = r[cb] || "";
-                              const dob = /^\d{4}-\d\d-\d\d$/.test(b) ? b : (b.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/) ? b.replace(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, (_, m, d, y) => `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`) : null);
-                              return { name: `${r[cf] || ""} ${r[cl] || ""}`.trim(), firstName: r[cf] || "", lastName: r[cl] || "", gender: g.startsWith("F") || g.startsWith("G") ? "Girls" : g ? "Boys" : "", dob, team: (r[ct] || mine() || "").toUpperCase() }; });
-                            const r1 = addAthletesToLibrary(lib, inc); lib = r1.athletes; libChanged = true;
-                            out.push(`${r1.added} new athletes, ${r1.updated} updated from ${file.name}`);
-                            continue;
-                          }
-                          let texts;
-                          try { texts = await hytekTexts(file); } catch (_) { return { ok: false, text: `Couldn't open ${file.name}.` }; }
-                          if (!texts.length) { out.push(`Nothing Hy-Tek in ${file.name}`); continue; }
-                          for (const { name, text } of texts) {
-                            if (/\.hyv$/i.test(name)) {
-                              if (section !== "events") { out.push(`${name} is an events file — import it under Events`); continue; }
-                              let hv; try { hv = parseHyv(text); } catch (e) { return { ok: false, text: e.message }; }
-                              useMeetEvents(hv, hv.meetName || name, "Imported");
-                              out.push(`${hv.events.length} events from “${hv.meetName || name}”`);
-                              continue;
-                            }
-                            const hy3 = /\.hy3$/i.test(name);
-                            const pz = hy3 ? parseHytekHy3(text) : parseSdifResults(text);
-                            if (section === "entries") {
-                              if (!hy3 && texts.some(x => /\.hy3$/i.test(x.name))) continue; // the .hy3 beside it carries the entries
-                              if (!hy3 || !pz.entries.length) { out.push(`${name} has no entries`); continue; }
-                              const t = pz.teams[0] || { code: "TEAM", name: "Team" };
-                              const byLabel = Object.fromEntries(swimMeet.events.map(ev => [evLabel(ev).toUpperCase(), ev]));
-                              const ents = {}; let missing = 0;
-                              pz.entries.forEach(x => {
-                                const ev = byLabel[String(x.eventLabel).toUpperCase()];
-                                if (!ev) { missing++; return; }
-                                const k = normName(x.name);
-                                ents[k] = ents[k] || { id: newId("me"), athleteId: null, name: x.name, firstName: x.firstName, lastName: x.lastName, team: t.code, gender: x.gender, age: x.age, dob: x.dob, events: [] };
-                                ents[k].events.push({ eventNum: ev.eventNum, seedMs: x.seedMs, seedTime: x.seedMs ? formatSwimTime(x.seedMs) : "NT" });
-                              });
-                              const list = Object.values(ents);
-                              setSwimMeet(m => syncEventEntries({ ...m, teams: [...(m.teams || []).filter(x => x.code !== t.code), { code: t.code, name: t.name }],
-                                meetEntries: [...(m.meetEntries || []).filter(e => e.team !== t.code), ...list] }));
-                              out.push(`${t.name}: ${list.length} swimmers, ${list.reduce((n, e) => n + e.events.length, 0)} entries${missing ? ` (${missing} for events not in this meet)` : ""}`);
-                              continue;
-                            }
-                            // athletes or results: one team in the file → bring it in; several →
-                            // only my team / teams already in Swim Teams.
-                            const fileTeams = pz.teams.map(t => t.code);
-                            const keep = new Set(fileTeams.length <= 1 ? fileTeams
-                              : fileTeams.filter(c => c === mine() || teamsAcc.some(t => t.code === c)));
-                            if (!keep.size) { out.push(`${name}: ${fileTeams.length} teams in this file — pick My team above (or make your team in Athletes) so only your swimmers come in`); continue; }
-                            pz.teams.filter(t => keep.has(t.code)).forEach(addTeam);
-                            const people = (pz.athletes || pz.swims).filter(a => keep.has(a.team));
-                            const r1 = addAthletesToLibrary(lib, people);
-                            const r2 = addSwimsToAthletes(r1.athletes, pz.swims.filter(sw => keep.has(sw.team)));
-                            lib = r2.athletes; libChanged = true;
-                            out.push(`${[...keep].join(", ")}: ${r1.added} new athletes, ${r2.added} times${pz.meetName ? ` (${pz.meetName})` : ""}`);
-                          }
-                        }
-                        if (libChanged) persistSwimAthletes(lib);
-                        if (teamsAcc.length !== swimTeamLib.length) persistSwimTeams(teamsAcc);
-                        return { ok: true, text: out.join(" · ") || "Nothing to import." };
-                      }
-                      async function filesExport(section, fmt, team) {
-                        const m = ensureUid();
-                        const save = async (fname, text, type) => {
-                          const how = await shareOrDownload(fname, text);
-                          return how === "cancelled" ? null : { ok: true, text: how === "shared" ? `Shared ${fname}.` : `Saved “${fname}” — send it by text or email.` };
-                        };
-                        if (section === "athletes") {
-                          const list = team ? swimAthletes.filter(a => sameTeam(a.team, team)) : swimAthletes;
-                          const tname = team ? safeFileName((swimTeamLib.find(t => t.code === team) || {}).name || team) : "All teams";
-                          if (fmt === "csv") return save(`${tname} - athletes.csv`, athletesCsv(list, swimTeamLib));
-                          return save(`${tname} - athletes.json`, JSON.stringify({ app: "swimmeet.studio", kind: "athletes", version: 1, teams: swimTeamLib.filter(t => !team || t.code === team), athletes: list }, null, 1));
-                        }
-                        if (section === "events") {
-                          if (fmt === "hyv") { exportMeetEvents(); return { ok: true, text: "Saved the Hy-Tek events file (.hyv)." }; }
-                          return save(`${nm} - events.json`, meetFileText(m, "meet"));
-                        }
-                        if (section === "entries") return save(`${nm} - ${team} entries.json`, meetFileText(m, "entries", team));
-                        if (section === "program") return save(`${nm} - program.json`, meetFileText(m, "program"));
-                        if (section === "results") return save(`${nm} - results.json`, JSON.stringify({ app: "swimmeet.studio", kind: "results", version: 1,
-                          meet: { meetName: m.meetName, date: m.date || null, meetUid: m.meetUid || null }, swims: meetSwims(m) }, null, 1));
-                        return null;
-                      }
                       return <SwimFilesPage meet={swimMeet} teams={swimTeamLib} athletes={swimAthletes} onImport={filesImport} onExport={filesExport} myTeam={myTeam} setMyTeam={setMyTeam} />;
                     })()}
 
