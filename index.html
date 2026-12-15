@@ -2969,9 +2969,15 @@ ${html}</body></html>`);
       }
       function SwimLabelsCard({ meet }) {
         const teams = [...new Set(meetSwims(meet).map(s => s.team).filter(Boolean))].sort();
-        const [team, setTeam] = useState("");
-        const [maxPlace, setMaxPlace] = useState(8);
-        const [sort, setSort] = useState("team");
+        // Picks are remembered, so Results' bottom-bar Print labels prints the same sheet.
+        const saved0 = (() => { try { return JSON.parse(localStorage.getItem("swim-label-opts") || "{}"); } catch (_) { return {}; } })();
+        const remember = p => { try { localStorage.setItem("swim-label-opts", JSON.stringify({ team, maxPlace, sort, ...p })); } catch (_) {} };
+        const [team, setTeamRaw] = useState(saved0.team || "");
+        const [maxPlace, setMaxPlaceRaw] = useState(saved0.maxPlace ?? 8);
+        const [sort, setSortRaw] = useState(saved0.sort || "team");
+        const setTeam = v => { setTeamRaw(v); remember({ team: v }); };
+        const setMaxPlace = v => { setMaxPlaceRaw(v); remember({ maxPlace: v }); };
+        const setSort = v => { setSortRaw(v); remember({ sort: v }); };
         const [style, setStyleRaw] = useState(() => { try { return localStorage.getItem("swim-label-style") || "timeathon"; } catch (_) { return "timeathon"; } });
         const setStyle = v => { setStyleRaw(v); try { localStorage.setItem("swim-label-style", v); } catch (_) {} };
         const sel = { background: "#FFFFFF", border: `2px solid ${TM.line}`, borderRadius: 6, padding: "10px 12px", fontSize: 16, flex: "1 1 140px" };
@@ -3755,6 +3761,7 @@ ${html}</body></html>`);
           return done.length ? done[done.length - 1].eventNum : null;
         })();
         const [swimResultsTab, setSwimResultsTab] = useState("results"); // "results" | "scores"
+        const [swimResMsg, setSwimResMsg] = useState(null);                // Results: what the last export did
         const [swimAddEventOpen, setSwimAddEventOpen] = useState(false);
         const [swimNewEvent, setSwimNewEvent] = useState({ gender:"Girls", ageGroup:"Open", distance:100, stroke:"Freestyle", heats:1, lanes:8 });
 
@@ -7638,58 +7645,67 @@ ${html}</body></html>`);
                       </div>
                     )}
 
-                    {/* ── RESULTS ── */}
-                    {swimView === "results" && (
+                    {/* ── RESULTS — event chips, place circles, and a fixed print / export bar ── */}
+                    {swimView === "results" && (() => {
+                      const curEvNum = swimResultsEvent || swimAutoResultsEvent;
+                      const teamOrder = (swimMeet.teams || []).map(t => t.code);
+                      const nRes = resultsEventsOf(swimMeet).length;
+                      const labelOpts = (() => { try { return { team: "", maxPlace: 8, sort: "team", ...JSON.parse(localStorage.getItem("swim-label-opts") || "{}"), style: localStorage.getItem("swim-label-style") || "timeathon" }; } catch (_) { return { team: "", maxPlace: 8, sort: "team", style: "timeathon" }; } })();
+                      const nLabels = swimMeet.events.length ? ribbonRows(swimMeet, labelOpts).length : 0;
+                      const barBtn = (bg, on) => ({ flex: 1, minWidth: 0, minHeight: 60, borderRadius: 12, border: "none", background: bg, color: "#FFFFFF", cursor: on ? "pointer" : "default", opacity: on ? 1 : 0.45,
+                        display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3, fontSize: 13, fontWeight: 900, lineHeight: 1.1, padding: "4px 4px", textAlign: "center" });
+                      const seg = (k, icon, label) => (
+                        <button key={k} role="tab" aria-selected={swimResultsTab === k} onClick={() => setSwimResultsTab(k)}
+                          style={{ flex: 1, minWidth: 0, minHeight: 46, borderRadius: 9, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 900, whiteSpace: "nowrap", padding: "0 4px",
+                                   display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
+                                   background: swimResultsTab === k ? TM.swim : "transparent", color: swimResultsTab === k ? "#FFFFFF" : TM.inkMuted }}>
+                          <PdIcon name={icon} size={17} />{label}</button>
+                      );
+                      return (
                       <div>
+                        <div style={{ marginBottom: 10 }}>
+                          <div style={{ fontWeight: 900, fontSize: 24, lineHeight: 1.1 }}>Results</div>
+                          <div style={{ fontSize: 14, fontWeight: 700, color: PD.sub, marginTop: 3 }}>{swimMeet.meetName || "This meet"}</div>
+                        </div>
                         {swimMeet.events.length === 0 ? (
                           <div style={{ textAlign:"center", padding:"40px 0", color:"#3D434B" }}>No events. Import or create events in Setup.</div>
                         ) : (
                           <div>
-                            {/* Event selector — opens on the latest event with times in it */}
-                            <div style={S.card}>
-                              <div style={S.label}>Select Event</div>
-                              <select value={swimResultsEvent || swimAutoResultsEvent || ""} onChange={e => setSwimResultsEvent(parseInt(e.target.value))}
-                                style={{...S.input}}>
-                                <option value="">-- choose event --</option>
-                                {swimMeet.events.map(ev => (
-                                  <option key={ev.eventNum} value={ev.eventNum}>
-                                    Event {evLabel(ev)} — {ev.gender} {ev.ageGroup} {ev.distance} {ev.stroke}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-
-                            {/* Results tabs */}
-                            <div style={{ display:"flex", gap:6, marginBottom:12 }}>
-                              <button style={swimTabStyle(swimResultsTab === "results")} onClick={() => setSwimResultsTab("results")}>Event Results</button>
-                              <button style={swimTabStyle(swimResultsTab === "scores")} onClick={() => setSwimResultsTab("scores")}>Team Scores</button>
-                              <button style={swimTabStyle(swimResultsTab === "enter")} onClick={() => setSwimResultsTab("enter")}>✍️ Enter times</button>
+                            {/* Event / Team scores / Enter times */}
+                            <div role="tablist" style={{ display: "flex", gap: 3, marginBottom: 12, background: "#FFFFFF", border: `2px solid ${TM.line}`, borderRadius: 12, padding: 3 }}>
+                              {seg("results", "results", "Event")}
+                              {seg("scores", "trophy", "Team scores")}
+                              {seg("enter", "pencil", "Enter times")}
                             </div>
                             {swimResultsTab === "enter" && <SwimTimesEntry meet={swimMeet} setMeet={setSwimMeet} />}
-                            {(() => {
-                              const swims = meetSwims(swimMeet);
-                              if (!swims.length) return null;
-                              const mine = new Set(swimTeamLib.map(t => t.code));
-                              const known = swims.filter(x => mine.has(x.team));
-                              return (
-                                <div style={{ ...rowStyle(TM.run), margin: "0 0 12px", display: "flex", flexDirection: "column", gap: 8 }}>
-                                  <div style={{ fontWeight: 800 }}>{swims.length} times recorded in this meet</div>
-                                  <button disabled={!known.length} onClick={() => {
-                                    const r = addSwimsToAthletes(swimAthletes, known); persistSwimAthletes(r.athletes);
-                                    alert(`Saved ${r.added} new time${r.added === 1 ? "" : "s"} to swimmer profiles${r.created ? ` (${r.created} new swimmers)` : ""}.`);
-                                  }} style={{ ...btnStyle(TM.ink), opacity: known.length ? 1 : 0.5 }}>💾 Save times to my swimmers' profiles</button>
-                                  {!known.length && <div style={TM_CAPTION}>None of these teams are in your Swim Teams yet.</div>}
-                                  <button onClick={() => shareOrDownload(`${safeFileName(swimMeet.meetName)} - results.json`,
-                                      JSON.stringify({ app: "swimmeet.studio", kind: "results", version: 1, meet: { meetName: swimMeet.meetName, date: swimMeet.date || null, meetUid: swimMeet.meetUid || null }, swims }, null, 1))}
-                                    style={btnStyle(TM.ink, true)}>⬇ Export results</button>
-                                  <SwimResultsCard meet={swimMeet} />
-                                  <SwimLabelsCard meet={swimMeet} />
-                                </div>
-                              );
-                            })()}
+
+                            {swimResultsTab === "results" && (<>
+                              {/* Pick an event: stroke-coloured chips in a row that scrolls sideways */}
+                              <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", margin: "0 2px 6px" }}>
+                                <span style={{ fontWeight: 900, fontSize: 15 }}>Pick an event</span>
+                                <span style={{ fontSize: 12, fontWeight: 700, color: PD.sub }}>swipe for more →</span>
+                              </div>
+                              <div role="listbox" aria-label="Event" style={{ display: "flex", gap: 6, overflowX: "auto", padding: "2px 2px 8px", margin: "0 -2px 6px", WebkitOverflowScrolling: "touch", scrollbarWidth: "thin" }}>
+                                {swimMeet.events.map(ev => {
+                                  const on = ev.eventNum === curEvNum;
+                                  const k = strokeKey(ev.stroke), col = k === "Relay" ? TM.swim : STROKE_COLORS[k];
+                                  const hasTimes = ev.heats.some(h => h.lanes.some(l => l.finalMs != null || l.dq));
+                                  return (
+                                    <button key={ev.eventNum} role="option" aria-selected={on} onClick={() => setSwimResultsEvent(ev.eventNum)}
+                                      style={{ flex: "none", minWidth: 78, minHeight: 56, borderRadius: 12, cursor: "pointer", padding: "4px 10px", textAlign: "left",
+                                               display: "flex", flexDirection: "column", justifyContent: "center", lineHeight: 1.2,
+                                               background: on ? strokeBg(ev.stroke) : "#FFFFFF", color: on ? "#FFFFFF" : col, border: `2px solid ${col}`,
+                                               boxShadow: on ? "0 0 0 3px #FFFFFF, 0 0 0 5px " + TM.ink : "none", opacity: hasTimes || on ? 1 : 0.6 }}>
+                                      <span style={{ fontSize: 14, fontWeight: 900, whiteSpace: "nowrap" }}>#{evLabel(ev)} {ev.distance} {k === "Relay" ? "Relay" : k}</span>
+                                      <span style={{ fontSize: 12, fontWeight: 800, whiteSpace: "nowrap", color: on ? "#FFFFFF" : TM.ink }}>{String(ev.gender || "").charAt(0)} {ev.ageGroup}{hasTimes ? " · ✓" : ""}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </>)}
 
                             {swimResultsTab === "results" && (() => {
-                              const selEv = resultEvents(swimMeet.events).find(e => e.eventNum === (swimResultsEvent || swimAutoResultsEvent));
+                              const selEv = resultEvents(swimMeet.events).find(e => e.eventNum === curEvNum);
                               if (!selEv) return <div style={{ color:"#3D434B", textAlign:"center", padding:24 }}>No times yet — pick an event above once a heat has been swum.</div>;
 
                               const allSwimmers = selEv.heats.flatMap(h => h.lanes.map(sw => ({...sw, heatNum: h.heatNum})));
@@ -7698,10 +7714,85 @@ ${html}</body></html>`);
                               const scratches = allSwimmers.filter(s => s.scratch && !s.dq);
                               const dnf = allSwimmers.filter(s => s.name && s.finalMs == null && !s.dq && !s.scratch);
                               const pts = [6,4,3,2,1];
+                              const nSw = allSwimmers.filter(s => s.name).length;
+                              const tScores = computeTeamScores(swimMeet.events);
+                              const PLACE = { 1: PD.gold, 2: PD.silver, 3: PD.bronze };
+                              const who = sw => (
+                                <span style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 700, color: PD.sub, whiteSpace: "nowrap", overflow: "hidden" }}>
+                                  {sw.team && <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: "50%", background: teamDot(sw.team, teamOrder), flex: "none" }} />}
+                                  {[sw.team, sw.age || null, `heat ${sw.heatNum}`].filter(Boolean).join(" · ")}
+                                </span>
+                              );
+                              const rowBox = (extra) => ({ display: "flex", alignItems: "center", gap: 10, padding: "6px 10px", minHeight: 56, background: "#FFFFFF",
+                                border: `2px solid ${TM.line}`, borderRadius: 10, marginBottom: 6, ...extra });
 
                               return (
                                 <div>
-                                  {/* Heat breakdown */}
+                                  <div style={{ display: "flex", alignItems: "stretch", background: "#FFFFFF", border: `2px solid ${TM.line}`, borderRadius: 10, overflow: "hidden", marginBottom: 8 }}>
+                                    <div aria-hidden="true" style={{ width: 8, background: strokeBg(selEv.stroke), flex: "none" }} />
+                                    <div style={{ flex: 1, minWidth: 0, padding: "8px 10px" }}>
+                                      <div style={{ fontSize: 17, fontWeight: 900 }}>Event {evLabel(selEv)} · {selEv.gender} {selEv.ageGroup} {selEv.distance} {selEv.stroke}</div>
+                                      <div style={{ fontSize: 13, fontWeight: 700, color: PD.sub, marginTop: 2 }}>{selEv.heats.length} heat{selEv.heats.length === 1 ? "" : "s"} · {nSw} swimmer{nSw === 1 ? "" : "s"} · {finishers.length} with times</div>
+                                    </div>
+                                    <div style={{ alignSelf: "center", marginRight: 10 }}><StrokeChip stroke={selEv.stroke} size={13} /></div>
+                                  </div>
+                                  {tScores.length > 0 && (
+                                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", background: "#FFFFFF", border: `2px solid ${TM.line}`, borderRadius: 10, padding: "8px 10px", marginBottom: 10, fontSize: 14, fontWeight: 800 }}>
+                                      <span style={{ display: "flex", alignItems: "center", gap: 5, color: TM.warn }}><PdIcon name="trophy" size={18} />Team points:</span>
+                                      {tScores.slice(0, 4).map(([team, p]) => (
+                                        <span key={team} style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                                          <span aria-hidden="true" style={{ width: 11, height: 11, borderRadius: "50%", background: teamDot(team, teamOrder) }} />{team} {p}</span>
+                                      ))}
+                                    </div>
+                                  )}
+
+                                  {/* Places: 1 gold, 2 silver, 3 bronze, then white; a DQ is a red row */}
+                                  {finishers.map((sw, i) => {
+                                    const pl = tiePlace(finishers, i), pt = tiePoints(finishers, i, pts);
+                                    return (
+                                      <div key={`${sw.heatNum}-${sw.lane}`} style={rowBox()}>
+                                        <span aria-label={`Place ${pl}`} style={{ width: 36, height: 36, borderRadius: "50%", flex: "none", display: "flex", alignItems: "center", justifyContent: "center",
+                                          fontWeight: 900, fontSize: 16, background: PLACE[pl] || "#FFFFFF", color: pl === 3 ? "#FFFFFF" : TM.ink, border: PLACE[pl] ? "none" : `2px solid ${TM.line}`, boxSizing: "border-box" }}>{pl}</span>
+                                        <span style={{ flex: 1, minWidth: 0 }}>
+                                          <span style={{ display: "block", fontSize: 17, fontWeight: 900, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sw.name}</span>
+                                          {(sw.legs || []).some(Boolean) ? <span style={{ display: "block", fontSize: 12, color: "#3D434B" }}>{sw.legs.map((l, k) => l ? `${k + 1}. ${l.name}` : "").filter(Boolean).join(", ")}</span> : who(sw)}
+                                        </span>
+                                        <span style={{ flex: "none", textAlign: "right" }}>
+                                          <span style={{ display: "block", fontSize: 18, fontWeight: 900, fontVariantNumeric: "tabular-nums" }}>{formatSwimTime(sw.finalMs)}</span>
+                                          <span style={{ display: "block", fontSize: 12, fontWeight: 800, color: PD.sub }}>{pt ? `+${pt} pts` : `seed ${sw.seedTime || "NT"}`}</span>
+                                        </span>
+                                      </div>
+                                    );
+                                  })}
+                                  {dqs.map(sw => (
+                                    <div key={`dq-${sw.heatNum}-${sw.lane}`} style={rowBox({ background: "#FFF0F0", border: `2px solid ${TM.live}` })}>
+                                      <span style={{ width: 36, height: 36, borderRadius: 8, flex: "none", background: TM.live, color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900, fontSize: 13 }}>DQ</span>
+                                      <span style={{ flex: 1, minWidth: 0 }}>
+                                        <span style={{ display: "block", fontSize: 17, fontWeight: 900, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sw.name}</span>{who(sw)}
+                                      </span>
+                                      <span style={{ flex: "none", textAlign: "right", color: TM.live, fontWeight: 900 }}>
+                                        <span style={{ display: "block", fontSize: 18 }}>DQ</span>
+                                        {sw.dqReason && <span style={{ display: "block", fontSize: 12, fontWeight: 800 }}>{sw.dqReason}</span>}
+                                      </span>
+                                    </div>
+                                  ))}
+                                  {scratches.map(sw => (
+                                    <div key={`scr-${sw.heatNum}-${sw.lane}`} style={rowBox({ background: TM.bgAlt })}>
+                                      <span style={{ width: 36, height: 36, borderRadius: 8, flex: "none", background: "#6B7280", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900, fontSize: 12 }}>SCR</span>
+                                      <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 16, fontWeight: 800, color: PD.sub }}>{sw.name}</span>{who(sw)}</span>
+                                      <span style={{ fontSize: 13, fontWeight: 800, color: PD.sub }}>scratched</span>
+                                    </div>
+                                  ))}
+                                  {dnf.map(sw => (
+                                    <div key={`dnf-${sw.heatNum}-${sw.lane}`} style={rowBox({ borderStyle: "dashed" })}>
+                                      <span style={{ width: 36, height: 36, borderRadius: "50%", flex: "none", border: `2px dashed ${TM.line}`, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900, color: PD.sub }}>—</span>
+                                      <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 16, fontWeight: 800 }}>{sw.name}</span>{who(sw)}</span>
+                                      <span style={{ fontSize: 13, fontWeight: 800, color: PD.sub }}>no time yet</span>
+                                    </div>
+                                  ))}
+
+                                  {/* Heat by heat, as before */}
+                                  <div style={{ fontWeight: 900, fontSize: 15, margin: "16px 2px 6px" }}>Heat by heat</div>
                                   {selEv.heats.map(ht => {
                                     const heatSwimmers = ht.lanes.slice().sort((a,b) => {
                                       if (a.finalMs != null && b.finalMs != null) return a.finalMs - b.finalMs;
@@ -7738,63 +7829,16 @@ ${html}</body></html>`);
                                     );
                                   })}
 
-                                  {/* Overall standings */}
-                                  <div style={{ ...S.card }}>
-                                    <div style={{ fontSize:14, fontWeight:700, color:"#8A5A00", marginBottom:8 }}>Overall Event Standings</div>
-                                    <table style={{ width:"100%", borderCollapse:"collapse", fontSize:14 }}>
-                                      <thead>
-                                        <tr>
-                                          {["Pl","Name","Age","Team","Seed","Final","Pts"].map(h => (
-                                            <th key={h} style={{ textAlign: ["Pl","Age","Pts"].includes(h) ? "center" : "left", padding:"4px 6px", color:"#3D434B", fontSize:14, fontWeight:700, letterSpacing:1, textTransform:"uppercase", borderBottom:"2px solid #C9C5BC" }}>{h}</th>
-                                          ))}
-                                        </tr>
-                                      </thead>
-                                      <tbody>
-                                        {finishers.map((sw, i) => (
-                                          <tr key={`${sw.heatNum}-${sw.lane}`} style={{ background: i % 2 === 0 ? "transparent" : "#EFEDE8" }}>
-                                            <td style={{ textAlign:"center", padding:"5px 6px", fontWeight:700, color: i === 0 ? "#8A5A00" : i === 1 ? "#3D434B" : i === 2 ? "#B44A00" : "#0B0D10" }}>{tiePlace(finishers, i)}</td>
-                                            <td style={{ padding:"5px 6px", color:"#0B0D10" }}>{sw.name}{(sw.legs || []).some(Boolean) && <div style={{ fontSize: 12, color: "#3D434B" }}>{sw.legs.map((l, k) => l ? `${k + 1}. ${l.name}` : "").filter(Boolean).join(", ")}</div>}</td>
-                                            <td style={{ textAlign:"center", padding:"5px 6px", color:"#3D434B" }}>{sw.age}</td>
-                                            <td style={{ padding:"5px 6px", color:"#3D434B" }}>{sw.team}</td>
-                                            <td style={{ padding:"5px 6px", color:"#3D434B" }}>{sw.seedTime || "NT"}</td>
-                                            <td style={{ padding:"5px 6px", fontWeight:700, color:"#0B3FCC" }}>{formatSwimTime(sw.finalMs)}</td>
-                                            <td style={{ textAlign:"center", padding:"5px 6px", fontWeight:700, color:"#8A5A00" }}>{tiePoints(finishers, i, pts)}</td>
-                                          </tr>
-                                        ))}
-                                        {dqs.map(sw => (
-                                          <tr key={`dq-${sw.heatNum}-${sw.lane}`}>
-                                            <td style={{ textAlign:"center", padding:"5px 6px", color:"#B3001B" }}>DQ</td>
-                                            <td colSpan={5} style={{ padding:"5px 6px", color:"#B3001B" }}>{sw.name} — {sw.team}</td>
-                                            <td></td>
-                                          </tr>
-                                        ))}
-                                        {scratches.map(sw => (
-                                          <tr key={`scr-${sw.heatNum}-${sw.lane}`}>
-                                            <td style={{ textAlign:"center", padding:"5px 6px", color:"#3D434B" }}>SCR</td>
-                                            <td colSpan={5} style={{ padding:"5px 6px", color:"#3D434B" }}>{sw.name} — {sw.team}</td>
-                                            <td></td>
-                                          </tr>
-                                        ))}
-                                        {dnf.map(sw => (
-                                          <tr key={`dnf-${sw.heatNum}-${sw.lane}`}>
-                                            <td style={{ textAlign:"center", padding:"5px 6px", color:"#3D434B" }}>—</td>
-                                            <td colSpan={5} style={{ padding:"5px 6px", color:"#3D434B" }}>{sw.name} — {sw.team}</td>
-                                            <td></td>
-                                          </tr>
-                                        ))}
-                                      </tbody>
-                                    </table>
-                                  </div>
 
-                                  {/* Print buttons */}
+                                  {/* This event only: print its results or its ribbon labels */}
                                   <div style={{ display:"flex", gap:8, marginTop:8 }}>
                                     <button style={{ ...btnStyle("#3D434B", true), flex:1, fontSize:14 }}
                                       onClick={() => { let st = "hytek"; try { st = localStorage.getItem("swim-results-style") || "hytek"; } catch (_) {} openResultsReport(swimMeet, st, selEv); }}>
-                                      🖨 Print Results
+                                      🖨 Print this event
                                     </button>
                                     <button style={{ ...btnStyle("#8A5A00", true), flex:1, fontSize:14 }}
                                       onClick={() => printRibbonLabels(selEv, swimMeet.meetName)}>
-                                      🏷 Print Ribbon Labels
+                                      🏷 Labels for this event
                                     </button>
                                   </div>
                                 </div>
@@ -7832,14 +7876,56 @@ ${html}</body></html>`);
                               );
                             })()}
 
+                            {(() => {
+                              const swims = meetSwims(swimMeet);
+                              if (!swims.length) return null;
+                              const mine = new Set(swimTeamLib.map(t => t.code));
+                              const known = swims.filter(x => mine.has(x.team));
+                              return (
+                                <div style={{ ...rowStyle(TM.run), margin: "12px 0", display: "flex", flexDirection: "column", gap: 8 }}>
+                                  <div style={{ fontWeight: 800 }}>{swims.length} times recorded in this meet</div>
+                                  <button disabled={!known.length} onClick={() => {
+                                    const r = addSwimsToAthletes(swimAthletes, known); persistSwimAthletes(r.athletes);
+                                    alert(`Saved ${r.added} new time${r.added === 1 ? "" : "s"} to swimmer profiles${r.created ? ` (${r.created} new swimmers)` : ""}.`);
+                                  }} style={{ ...btnStyle(TM.ink), opacity: known.length ? 1 : 0.5 }}>💾 Save times to my swimmers' profiles</button>
+                                  {!known.length && <div style={TM_CAPTION}>None of these teams are in your Swim Teams yet.</div>}
+                                  <button onClick={() => shareOrDownload(`${safeFileName(swimMeet.meetName)} - results.json`,
+                                      JSON.stringify({ app: "swimmeet.studio", kind: "results", version: 1, meet: { meetName: swimMeet.meetName, date: swimMeet.date || null, meetUid: swimMeet.meetUid || null }, swims }, null, 1))}
+                                    style={btnStyle(TM.ink, true)}>⬇ Export results</button>
+                                  <SwimResultsCard meet={swimMeet} />
+                                  <SwimLabelsCard meet={swimMeet} />
+                                </div>
+                              );
+                            })()}
+
                             <button style={{ ...btnStyle("#8A5A00"), width:"100%", marginTop:8 }}
                               onClick={() => { persistSwimArchive(swimMeet); alert("Saved to Past Meets."); }}>
                               ✓ Meet's over — save to Past Meets
                             </button>
+                            {swimResMsg && (
+                              <div role="status" style={{ ...rowStyle(swimResMsg.ok ? TM.run : TM.live), marginTop: 10, fontSize: 15, fontWeight: 700 }}>{swimResMsg.ok ? "✓ " : "✕ "}{swimResMsg.text}</div>
+                            )}
+
+                            {/* The big buttons, in the fixed bottom spot */}
+                            <div aria-hidden="true" style={{ height: 92 }} />
+                            <div style={{ position: "fixed", left: 0, right: 0, bottom: "var(--tm-navh, 0px)", zIndex: 50, background: "#FFFFFF", borderTop: "2px solid #C9C5BC", boxShadow: "0 -4px 16px rgba(0,0,0,0.08)" }}>
+                              <div style={{ maxWidth: 640, margin: "0 auto", padding: "8px 12px 10px", display: "flex", gap: 6 }}>
+                                <button disabled={!nRes} style={barBtn(TM.ink, !!nRes)}
+                                  onClick={() => { let st = "hytek"; try { st = localStorage.getItem("swim-results-style") || "hytek"; } catch (_) {} openResultsReport(swimMeet, st); }}>
+                                  <PdIcon name="print" size={22} />Print results</button>
+                                <button disabled={!nLabels} style={barBtn(TM.warn, !!nLabels)}
+                                  onClick={() => openRibbonLabels(swimMeet, labelOpts)}>
+                                  <PdIcon name="label" size={22} />Print labels</button>
+                                <button style={{ ...barBtn(PD.files, true), flex: 1.4 }}
+                                  onClick={() => { exportMeetEvents(); setSwimResMsg({ ok: true, text: "Saved the Hy-Tek Meet Events file (.hyv) for Meet Manager. It carries the events; the times go out with Export results below." }); }}>
+                                  <PdIcon name="export" size={22} />Export for Meet Manager</button>
+                              </div>
+                            </div>
                           </div>
                         )}
                       </div>
-                    )}
+                      );
+                    })()}
 
                     {/* ── DEVICES ── */}
                     {swimView === "files" && (() => {
