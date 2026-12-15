@@ -108,6 +108,23 @@
         font: 700 13px Arial, sans-serif; color: #FFFFFF; text-shadow: 0 0 3px rgba(0,0,0,0.9);
       }
 
+      /* Host nav: fixed at the bottom. Coloured shapes with a word under each. */
+      .pd-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: #FFFFFF;
+                border-top: 2px solid #E0DCD3; box-shadow: 0 -4px 14px rgba(0,0,0,0.06);
+                padding-bottom: env(safe-area-inset-bottom); }
+      .pd-nav-in { max-width: 640px; margin: 0 auto; height: 78px; display: grid;
+                   grid-template-columns: 1fr 1fr 1.35fr 1fr; align-items: end; padding: 0 6px 6px; }
+      .pd-tab { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px;
+                height: 72px; background: none; border: none; cursor: pointer; padding: 0;
+                font-family: var(--tm-font); font-size: 13px; font-weight: 800; -webkit-tap-highlight-color: transparent; }
+      .pd-tab .pd-s { width: 44px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+                      color: #FFFFFF; opacity: 0.55; }
+      .pd-tab[data-active="1"] .pd-s { opacity: 1; box-shadow: 0 0 0 3px #FFFFFF, 0 0 0 6px #0B0D10; }
+      .pd-tab.pd-race { font-size: 15px; font-weight: 900; }
+      .pd-tab.pd-race .pd-s { width: 62px; height: 62px; border-radius: 50%; opacity: 1; margin-top: -22px;
+                              border: 4px solid #FFFFFF; box-shadow: 0 3px 10px rgba(0,0,0,0.18); }
+      .pd-tab.pd-race[data-active="1"] .pd-s { box-shadow: 0 0 0 3px #04613F, 0 3px 10px rgba(0,0,0,0.18); }
+
       /* Nav strip: tabs size to their own content and the strip scrolls. */
       .tm-nav-wrap { position: relative; }
       .tm-nav {
@@ -285,6 +302,74 @@
         );
       }
       // LOGO_B64 is defined in the preceding plain <script> tag (keeps Babel fast)
+
+      // ── Pool-deck look: line icons, stroke colours, place colours ─────────────
+      // Every icon is drawn with a word beside or under it, never on its own.
+      const PD_ICONS = {
+        meets: <><rect x="3" y="7" width="14" height="13" rx="2"/><path d="M7 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-2"/></>,
+        setup: <><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 9l2 2 4-4M8 16h8"/></>,
+        race: <><circle cx="12" cy="14" r="7.5"/><path d="M12 14V10M10 2.5h4M12 2.5v4M18.5 6.5l1.5-1.5"/></>,
+        results: <><path d="M7 2l4 7M17 2l-4 7"/><circle cx="12" cy="15" r="6"/><path d="M12 12.5v5"/></>,
+        pool: <><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M2.5 9.7h19M2.5 14.3h19"/></>,
+        file: <><path d="M6 2.5h8l5 5V21a.5.5 0 0 1-.5.5h-12.5a.5.5 0 0 1-.5-.5V3a.5.5 0 0 1 .5-.5z"/><path d="M14 2.5V8h5"/></>,
+        print: <><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><rect x="7" y="14" width="10" height="7"/></>,
+        label: <><path d="M3 4h10l8 8-9 9-9-8z"/><circle cx="8" cy="9" r="1.6"/></>,
+        export: <><path d="M14 3H6v18h12V8"/><path d="M12 15V8M9 11l3-3 3 3"/><path d="M17 2l4 0 0 4M21 2l-5 5"/></>,
+        people: <><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6"/><circle cx="17" cy="9" r="2.6"/><path d="M17 14c2.6 0 4.5 1.6 4.5 5"/></>,
+        folder: <path d="M3 6a1 1 0 0 1 1-1h5l2 2.5h9a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>,
+        check: <path d="M5 12.5l4.5 4.5L19 7.5"/>,
+        plus: <path d="M12 4v16M4 12h16"/>,
+        trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>,
+        seed: <><path d="M12 21v-9"/><path d="M12 12c0-4 3-7 8-7 0 5-3 8-8 7z"/><path d="M12 14c0-3-2.5-5.5-7-5.5 0 4 2.5 6.5 7 5.5z"/></>,
+        book: <><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v15H5.5A1.5 1.5 0 0 0 4 19.5z"/><path d="M4 19.5A1.5 1.5 0 0 0 5.5 21H20v-3"/></>,
+        up: <path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>,
+        grip: <g fill="currentColor" stroke="none"><circle cx="9" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="18" r="1.8"/><circle cx="15" cy="18" r="1.8"/></g>,
+        play: <path d="M7 4l13 8-13 8z" fill="currentColor"/>,
+        tag: <><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M7 11h10M7 15h6M10 6V3h4v3"/></>,
+        pencil: <path d="M4 20l1-5L16 4l4 4L9 19z"/>,
+        save: <><path d="M5 3h11l4 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M8 3v5h7M7 21v-7h10v7"/></>,
+        trophy: <><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3M12 14v4M8 21h8"/></>,
+        close: <path d="M6 6l12 12M18 6L6 18"/>,
+      };
+      function PdIcon({ name, size = 22, width = 2.4, style }) {
+        return (
+          <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={width}
+               strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none", display: "block", ...style }}>{PD_ICONS[name]}</svg>
+        );
+      }
+      const PD = { line: "#C9C5BC", soft: "#E0DCD3", sub: "#3D434B", brandSoft: "#EEF3FF", page: "#F6F4EF",
+        teams: "#6B3FD1", past: "#B7791F", files: "#0E8A7A", breast: "#D9480F",
+        gold: "#E8B923", silver: "#B8BEC6", bronze: "#C9773B" };
+      const STROKE_COLORS = { Free: "#0B3FCC", Back: "#0E8A7A", Breast: "#D9480F", Fly: "#7B3FC4", IM: "#C2255C" };
+      // "Freestyle" → Free, "Medley Relay" → Relay; relays get a striped band.
+      function strokeKey(stroke) {
+        const s = String(stroke || "").toLowerCase();
+        if (s.includes("relay")) return "Relay";
+        if (s.startsWith("back")) return "Back";
+        if (s.startsWith("breast")) return "Breast";
+        if (s.startsWith("fly") || s.startsWith("butter")) return "Fly";
+        if (s === "im" || s.includes("medley") || s.includes("individual")) return "IM";
+        return "Free";
+      }
+      function strokeBg(stroke) {
+        const k = strokeKey(stroke);
+        return k === "Relay" ? "repeating-linear-gradient(135deg,#0B3FCC 0 6px,#B3001B 6px 12px)" : STROKE_COLORS[k];
+      }
+      function StrokeChip({ stroke, children, size = 12 }) {
+        return (
+          <span style={{ background: strokeBg(stroke), color: "#FFFFFF", borderRadius: 7, padding: "2px 7px", fontSize: size, fontWeight: 800,
+                         whiteSpace: "nowrap", display: "inline-flex", alignItems: "center" }}>{children || strokeKey(stroke)}</span>
+        );
+      }
+      // Team dot colours: a fixed set handed out by team code so a team keeps its colour.
+      const TEAM_DOTS = ["#E4572E", "#D9A400", "#3B8BD9", "#2E9E5B", "#9B5DE5", "#E06C9F", "#6B7280", "#B7791F"];
+      function teamDot(code, order) {
+        const list = order || [];
+        const i = list.indexOf(code);
+        if (i >= 0) return TEAM_DOTS[i % TEAM_DOTS.length];
+        let h = 0; for (const ch of String(code || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+        return TEAM_DOTS[h % TEAM_DOTS.length];
+      }
 
 
       // ── Race codes people can say out loud ───────────────────────────────────
@@ -5660,7 +5745,8 @@ ${html}</body></html>`);
         function goRoleHome() { setView(roleHome); }
 
         return (
-          <div style={{ minHeight: "100vh", background: TM.bg, fontFamily: "var(--tm-font)", color: TM.ink }}>
+          <div style={{ minHeight: "100vh", background: TM.bg, fontFamily: "var(--tm-font)", color: TM.ink,
+                        "--tm-navh": isHost ? "calc(78px + env(safe-area-inset-bottom))" : "0px", paddingBottom: "var(--tm-navh)" }}>
             {/* HEADER — brand on the left, the way out of this role on the right. */}
             <header style={{ background: TM.bg, borderBottom: `3px solid ${TM.ink}`, padding: "8px 12px",
                              display: "flex", alignItems: "center", gap: 10, minHeight: 64 }}>
@@ -5691,26 +5777,34 @@ ${html}</body></html>`);
             </header>
             <VideoModal video={videoOpen} onClose={() => setVideoOpen(null)} />
 
-            {/* NAV — hosts only. Athletes and spectators move with a back arrow. */}
+            {/* NAV — hosts only, fixed at the bottom under the thumb. Athletes and
+                spectators move with a back arrow. Each tab is a coloured shape with
+                its word under it; Race is the big green circle; the tab you're on
+                gets a ring. */}
             {isHost && (() => {
-              const swimNavMap = { swimhome:"home", swimsetup:"setup", swimrace:"race", swimresults:"results", swimathletes:"athletes", swimfiles:"files", swimdevices:"devices" };
-              const navTabs = [["swimhome","Meets"],["swimsetup","Setup"],["swimrace","Race"],["swimresults","Results"]];
+              const swimNavMap = { swimhome:"home", swimsetup:"setup", swimrace:"race", swimresults:"results" };
+              const navTabs = [["swimhome","Meets","meets",TM.swim],["swimsetup","Setup","setup",PD.breast],["swimrace","Race","race",TM.run],["swimresults","Results","results",PD.past]];
+              const under = { files: "home", athletes: "home", archive: "home" };
               return (
-                <nav className="tm-nav-wrap" aria-label="Host">
-                <div className="tm-nav" ref={navStripRef}>
-                  {navTabs.map(([v, label]) => {
-                    const isActive = view === "swim" && swimView === swimNavMap[v];
-                    return (
-                      <button key={v} className="tm-nav-btn"
-                        data-active={isActive ? "1" : "0"} aria-current={isActive ? "page" : undefined}
-                        onClick={() => {
-                        setView("swim"); setSwimView(swimNavMap[v]);
-                      }}>
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
+                <nav aria-label="Host" className="pd-nav">
+                  <div className="pd-nav-in">
+                    {navTabs.map(([v, label, icon, color]) => {
+                      const sv = swimNavMap[v];
+                      const isActive = view === "swim" && (swimView === sv || under[swimView] === sv);
+                      const race = v === "swimrace";
+                      return (
+                        <button key={v} className={"pd-tab" + (race ? " pd-race" : "")} data-active={isActive ? "1" : "0"}
+                          aria-current={isActive ? "page" : undefined}
+                          onClick={() => { setView("swim"); setSwimView(sv); window.scrollTo(0, 0); }}
+                          style={{ color: race ? TM.run : isActive ? TM.ink : PD.sub }}>
+                          <span className="pd-s" style={{ background: color }}>
+                            <PdIcon name={icon} size={race ? 32 : 22} width={race ? 2.6 : 2.4} />
+                          </span>
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </nav>
               );
             })()}
@@ -7184,8 +7278,8 @@ ${html}</body></html>`);
 
                             {/* The one big button: always here, at the bottom, under your thumb */}
                             <div aria-hidden="true" style={{ height: 130 }} />
-                            <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 50, background: "#FFFFFF", borderTop: "2px solid #C9C5BC", boxShadow: "0 -4px 16px rgba(0,0,0,0.08)" }}>
-                            <div style={{ maxWidth: 640, margin: "0 auto", padding: "8px 16px calc(10px + env(safe-area-inset-bottom))" }}>
+                            <div style={{ position: "fixed", left: 0, right: 0, bottom: "var(--tm-navh, 0px)", zIndex: 50, background: "#FFFFFF", borderTop: "2px solid #C9C5BC", boxShadow: "0 -4px 16px rgba(0,0,0,0.08)" }}>
+                            <div style={{ maxWidth: 640, margin: "0 auto", padding: "8px 16px 10px" }}>
                               {!swimClockStarted ? (<>
                                 {swimLiveCode && (
                                   <div style={{ display: "flex", justifyContent: "center", gap: 14, fontSize: 14, fontWeight: 800, marginBottom: 6 }}>
