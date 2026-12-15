@@ -7195,6 +7195,7 @@ ${html}</body></html>`);
                             const hy3 = /\.hy3$/i.test(name);
                             const pz = hy3 ? parseHytekHy3(text) : parseSdifResults(text);
                             if (section === "entries") {
+                              if (!hy3 && texts.some(x => /\.hy3$/i.test(x.name))) continue; // the .hy3 beside it carries the entries
                               if (!hy3 || !pz.entries.length) { out.push(`${name} has no entries`); continue; }
                               const t = pz.teams[0] || { code: "TEAM", name: "Team" };
                               const byLabel = Object.fromEntries(swimMeet.events.map(ev => [evLabel(ev).toUpperCase(), ev]));
