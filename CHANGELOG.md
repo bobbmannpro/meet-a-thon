@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-15 (late night)
+- New logo everywhere: the head-down swimmer inside a stopwatch, as a picture. It's the app icon, the favicon, the home-screen icon and the header logo.
+- The loading screen plays the head-down swimmer video (water moving, loops), then the app opens after at least 1.2 seconds.
+- Colours now come from the logo: navy for Host and Meets, pool blue for buttons and lane timers, cap red for live and alerts, green for Race and parents, gold for results. Text is a deep navy-black instead of plain black.
+- A red-and-white lane rope runs under the header and under the logo on the loading and welcome screens.
+- Buttons and cards are rounder (12-14 px corners) with thicker edges, so they're easier to hit on a wet phone.
+- Redone in the same look: the role picker (Host, Lane timer, Parent as big picture cards), sign in, the lane timer and parent join screens (one big code box, round lane buttons), Swim teams and each swimmer's page, Past meets, Import & export, Profile, and the save / go live pop-ups.
+- Lane timer phone during a meet: a round lane badge with the meet and code on top, event and heat pills, and the swimmer card edged in their team colour. The big READY / STOP button is unchanged.
+- Parent screen during a meet: the meet card has a big Cheer button and Leave; the cheered swimmer's row turns gold. Lanes are blue circles with a team dot, and finished heats show gold, silver and bronze place circles.
+- Side branch only; not live.
+
 ## 2026-12-15 (night)
 - Every host screen now has the "pool deck" look of the new race screen: white cards, coloured shapes, a word with every picture.
 - The host tabs moved to a bar at the bottom: Meets (blue), Setup (orange), Race (a big green circle) and Results (gold-brown). The tab you're on gets a ring. The race screen's big button now sits just above this bar.
