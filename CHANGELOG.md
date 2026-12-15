@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15 (after going live)
+- Tested the live version end to end on a practice meet: 10 heats with 6 lane phones and a parent, both results printouts, labels, and every import and export.
+- Fixed: on a phone, the Meet Manager look's column names (Seed Time, Finals Time, Points) ran into each other. They now wrap onto two lines on small screens; the printed page is unchanged.
+- Fixed: the note after Export for Meet Manager pointed "below" to Export results; it's above.
+- Live on swimmeet.studio.
+
 ## 2026-12-15 (late night)
 - New logo everywhere: the head-down swimmer inside a stopwatch, as a picture. It's the app icon, the favicon, the home-screen icon and the header logo.
 - The loading screen plays the head-down swimmer video (water moving, loops), then the app opens after at least 1.2 seconds.

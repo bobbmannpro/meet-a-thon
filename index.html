@@ -1819,7 +1819,7 @@ table{width:100%;border-collapse:collapse}.r{text-align:right;white-space:nowrap
 .st .ev{margin:0 0 9px;border:1px solid #ddd;border-radius:6px;overflow:hidden}.st .et{color:#fff;font-weight:700;padding:4px 8px;font-size:12px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .st td{padding:3px 5px;border-top:1px solid #eee}.pl{width:24px}.pc{display:inline-block;min-width:19px;height:19px;line-height:17px;border-radius:10px;text-align:center;font-weight:700;border:1px solid #bbb;font-size:10px;padding:0 2px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .tm{font-weight:700}.sd{color:#777;font-size:.9em}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-@media(min-width:760px){.st{column-count:2;column-gap:16px}}@media print{.bar{display:none}body{padding:0}.st{column-count:2;column-gap:16px}}</style></head><body>
+@media screen and (max-width:600px){.mm th,.mm th.r{white-space:normal;font-size:9.5px;line-height:1.1;vertical-align:bottom}}@media(min-width:760px){.st{column-count:2;column-gap:16px}}@media print{.bar{display:none}body{padding:0}.st{column-count:2;column-gap:16px}}</style></head><body>
 <div class="bar"><button onclick="window.print()">Print</button><button onclick="window.close()" style="background:#fff;color:#0A1626">Close</button></div>
 ${head}${resultsReportHtml(meet, events, style)}</body></html>`);
         win.document.close();
@@ -7998,7 +7998,7 @@ ${html}</body></html>`);
                                   onClick={() => openRibbonLabels(swimMeet, labelOpts)}>
                                   <PdIcon name="label" size={22} />Print labels</button>
                                 <button style={{ ...barBtn(PD.files, true), flex: 1.4 }}
-                                  onClick={() => { exportMeetEvents(); setSwimResMsg({ ok: true, text: "Saved the Hy-Tek Meet Events file (.hyv) for Meet Manager. It carries the events; the times go out with Export results below." }); }}>
+                                  onClick={() => { exportMeetEvents(); setSwimResMsg({ ok: true, text: "Saved the Hy-Tek Meet Events file (.hyv) for Meet Manager. It carries the events; the times go out with Export results above." }); }}>
                                   <PdIcon name="export" size={22} />Export for Meet Manager</button>
                               </div>
                             </div>
