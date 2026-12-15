@@ -1266,6 +1266,8 @@
         classic: { label: "Electronic start", parts: [[1000, 0.62], [2000, 0.16], [3000, 0.07]], secs: 0.75 },
         horn:    { label: "Deep horn",        parts: [[440, 0.5], [880, 0.24], [1320, 0.12], [1760, 0.06]], secs: 0.9 },
         bright:  { label: "Bright beep",      parts: [[1400, 0.7], [2800, 0.12]], secs: 0.6 },
+        // No tone: the starter says "Go" and taps START ALL with it, so the clock starts at the tap.
+        voice:   { label: "No sound - my voice is the start", parts: [], secs: 0, silent: true },
       };
       function startSoundChoice() {
         try { const k = localStorage.getItem("swim-start-sound"); return START_SOUNDS[k] ? k : "classic"; } catch (_) { return "classic"; }
@@ -1277,6 +1279,7 @@
         primeStartAudio();
         try {
           const snd = START_SOUNDS[kind || startSoundChoice()] || START_SOUNDS.classic;
+          if (snd.silent) return null;
           const ctx = startAudio, t = ctx.currentTime + 0.005;
           const out = ctx.createGain();
           const comp = ctx.createDynamicsCompressor();   // catches any peak before it clips
@@ -1647,8 +1650,8 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:4px 6px;
         const teamName = c => ((meet.teams || []).find(t => t.code === c) || {}).name || c || "";
         const nameLF = s => s.lastName ? `${s.lastName}, ${s.firstName || ""}` : (s.name || "").replace(/^(.*)\s(\S+)$/, "$2, $1");
         const legs = s => (s.legs || []).filter(Boolean).length ? `<div class="legs">${s.legs.map((l, k) => l ? `${k + 1}) ${escHtml(l.name)}${l.age ? ` ${l.age}` : ""}` : "").filter(Boolean).join("&nbsp;&nbsp; ")}</div>` : "";
-        const seed = s => escHtml((s.seedTime || "NT").replace(/^:/, ""));
-        const time = r => r.mark || (r.time || "").replace(/^:/, "");
+        const seed = s => escHtml((s.seedTime || "NT").replace(/^:0?/, ""));
+        const time = r => r.mark || (r.time || "").replace(/^:0?/, "");
         if (style === "hytek") {
           return `<div class="mm">${events.map(ev => `<div class="ev"><div class="et">Event ${escHtml(evLabel(ev))}&nbsp;&nbsp;${escHtml(`${ev.gender} ${ev.ageGroup} ${ev.distance} ${unit} ${ev.stroke}`)}</div>
 <table><colgroup><col style="width:5%"><col style="width:31%"><col style="width:6%"><col style="width:27%"><col style="width:11%"><col style="width:12%"><col style="width:8%"></colgroup>
@@ -3981,6 +3984,37 @@ ${html}</body></html>`);
           return swimStartRef.current != null ? Math.max(0, Date.now() - swimStartRef.current) : swimClockMs;
         }
 
+        // When every swimmer in the heat has a time: stop the clock at the last
+        // finish, then move on to the next heat by itself after 3 seconds,
+        // unless the host taps Wait (to mark a DQ or fix a time first).
+        const swimSaveAdvRef = useRef(null);
+        const swimHoldRef = useRef(false);
+        const [swimAutoNext, setSwimAutoNext] = useState(null);   // seconds left, or null
+        const swimHeatLanes = (() => {
+          const ev = swimMeet.events.find(e => e.eventNum === swimActiveEvent);
+          const h = ev && ev.heats.find(x => x.heatNum === swimActiveHeat);
+          return h ? h.lanes.filter(l => l.name && !l.scratch) : [];
+        })();
+        const swimAllIn = swimClockStarted && swimHeatLanes.length > 0 && swimHeatLanes.every(l => l.finalMs != null);
+        useEffect(() => {
+          if (!swimAllIn || !swimClockRunning) return;
+          setSwimClockRunning(false);
+          setSwimClockMs(Math.max(...swimHeatLanes.map(l => l.finalMs)));
+        }, [swimAllIn, swimClockRunning]);
+        useEffect(() => { swimHoldRef.current = false; setSwimAutoNext(null); }, [swimActiveEvent, swimActiveHeat]);
+        useEffect(() => {
+          if (!swimAllIn || swimHoldRef.current) { setSwimAutoNext(null); return; }
+          let left = 3; setSwimAutoNext(left);
+          const id = setInterval(() => {
+            left -= 1;
+            if (left > 0) { setSwimAutoNext(left); return; }
+            clearInterval(id); setSwimAutoNext(null);
+            if (!swimHoldRef.current && swimSaveAdvRef.current) swimSaveAdvRef.current();
+          }, 1000);
+          return () => clearInterval(id);
+        }, [swimAllIn]);
+        function holdAutoNext() { swimHoldRef.current = true; setSwimAutoNext(null); }
+
         // Host: re-match this phone's clock to the server while live and between
         // heats (now, then every minute), like the lane phones do before each heat.
         // Phone clocks drift, so one match at Go live could be ~0.15 s off by hour 2.
@@ -6164,8 +6198,13 @@ ${html}</body></html>`);
                   const lanes = swimMeet.lanes || 8;
                   const blankHeat = () => ({ heatNum: 1, lanes: Array.from({ length: lanes }, (_, li) => ({
                     lane: li + 1, lastName: "", firstName: "", name: "", age: 0, team: "", seedTime: "NT", seedMs: null, finalMs: null, dq: false, scratch: false })) });
+                  // An events file reused from an old meet carries that meet's date; a date
+                  // already past (or the meet's own date) stays out, so labels show this meet's day.
+                  const today = new Date().toLocaleDateString("en-CA");
+                  const fileDate = hv.date && hv.date >= today ? hv.date : null;
                   setSwimMeet(m => ({ ...m,
-                    meetName: m.meetName || hv.meetName, date: hv.date || m.date, ageUpDate: hv.ageUpDate || m.ageUpDate || hv.date || m.date,
+                    meetName: m.meetName || hv.meetName, date: m.date || fileDate || today,
+                    ageUpDate: m.ageUpDate || (fileDate && hv.ageUpDate) || m.date || fileDate || today,
                     facility: hv.facility || m.facility, pool: hv.course || m.pool, meetUid: newId("meet"),
                     events: hv.events.map((ev, i) => ({ ...ev, eventNum: i + 1, heats: [blankHeat()] })),
                     meetEntries: had ? [] : (m.meetEntries || []), relays: had ? [] : (m.relays || []) }));
@@ -6203,6 +6242,7 @@ ${html}</body></html>`);
                   setSwimImportMsg({ ok: true, text: `Saved “${a.download}” — anyone can import it here (Events & heats → Import) to start a meet with these events.` });
                 }
 
+                swimSaveAdvRef.current = () => saveAndAdvance();
                 function saveAndAdvance() {
                   const ev = swimMeet.events.find(e => e.eventNum === swimActiveEvent);
                   if (!ev) return;
@@ -7021,9 +7061,12 @@ ${html}</body></html>`);
                                 style={{ ...btnStyle("#04613F", true), flex:1, fontSize:14 }}>
                                 ← Back to Setup
                               </button>
+                              {swimAutoNext != null && (
+                                <button onClick={holdAutoNext} style={{ ...btnStyle("#8A5A00"), flex:1, fontSize:14 }}>✋ Wait</button>
+                              )}
                               <button onClick={saveAndAdvance}
                                 style={{ ...btnStyle("#0B3FCC"), flex:2, fontSize:14 }}>
-                                Save &amp; Next Heat →
+                                {swimAutoNext != null ? `Next heat in ${swimAutoNext}…` : "Save & Next Heat →"}
                               </button>
                             </div>
                           </div>
