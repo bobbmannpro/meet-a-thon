@@ -6457,19 +6457,62 @@ ${html}</body></html>`);
                   <div style={{ padding: "16px 16px 60px", maxWidth: 640, margin: "0 auto" }}>
 
 
-                    {swimView === "home" && (
-                      <div style={{ padding:"10px 0 20px" }}>
-                        <div style={{ textAlign:"center", marginBottom:28 }}>
-                          <div style={{ fontFamily:"var(--tm-font)", fontWeight:900, fontSize:44, letterSpacing:-0.5, color:"var(--tm-ink)", lineHeight:1 }}>
-                            Your <span style={{ color:"#04613F" }}>Meets</span>
-                          </div>
-                          <div style={{ fontSize:14, letterSpacing:1.2, textTransform:"uppercase", color:"#3D434B", marginTop:6 }}>
-                            {swimMeet.meetName || "No meet loaded"}
-                          </div>
-                          <TutorialButton which="swimHost" onOpen={setVideoOpen} style={{ marginTop: 14 }} />
+                    {swimView === "home" && (() => {
+                      // Pool-deck Meets home: Continue card, big New meet, saved meets as
+                      // cards with a coloured date block, then three picture tiles.
+                      const loaded = !!(swimMeet.meetName || swimMeet.events.length);
+                      const MON = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
+                      const dateOf = (m) => {
+                        const d = m.date && /^\d{4}-\d\d-\d\d$/.test(m.date) ? new Date(m.date + "T12:00:00")
+                          : (m.savedAt && /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(m.savedAt) ? new Date(m.savedAt.replace(/^(\d+)\/(\d+)\/(\d+)$/, (_, mo, da, y) => `${y}-${mo.padStart(2, "0")}-${da.padStart(2, "0")}`) + "T12:00:00") : null);
+                        return d && !isNaN(d) ? d : null;
+                      };
+                      const today = new Date(); today.setHours(0, 0, 0, 0);
+                      const swumEv = swimMeet.events.filter(ev => { const ln = ev.heats.flatMap(h => h.lanes).filter(l => l.name && !l.scratch); return ln.length && ln.every(l => l.finalMs != null || l.dq); }).length;
+                      const liveEv = swimMeet.events.filter(ev => swimEvHasSwimmers(swimMeet, ev)).length;
+                      const md = swimMeet.date ? dateOf(swimMeet) : null;
+                      const tile = (onClick, color, icon, title, sub) => (
+                        <button onClick={onClick}
+                          style={{ flex: 1, minWidth: 0, minHeight: 104, background: "#FFFFFF", border: `2px solid ${TM.line}`, borderRadius: 12, cursor: "pointer",
+                                   display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-start", gap: 5, padding: "12px 4px 10px", color: TM.ink }}>
+                          <span style={{ width: 44, height: 44, borderRadius: 11, background: color, color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name={icon} size={24} /></span>
+                          <span style={{ fontSize: 15, fontWeight: 900, lineHeight: 1.1, textAlign: "center" }}>{title}</span>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: PD.sub, textAlign: "center" }}>{sub}</span>
+                        </button>
+                      );
+                      return (
+                      <div style={{ padding: "0 0 20px" }}>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
+                          <div style={{ fontWeight: 900, fontSize: 26, lineHeight: 1 }}>Your <span style={{ color: TM.run }}>meets</span></div>
+                          <TutorialButton which="swimHost" onOpen={setVideoOpen} style={{ minHeight: 44, borderRadius: 22, fontSize: 15, padding: "0 14px", borderWidth: 2, color: TM.swim, borderColor: TM.swim }} />
                         </div>
 
-                        <div style={{ display:"flex", flexDirection:"column", gap:14 }}>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                          {/* Continue: the meet that's loaded right now */}
+                          {loaded && (
+                            <button onClick={() => { if (swimMeet.events.length) setSwimView("race"); else { setSwimSetupStep(0); setSwimView("setup"); } window.scrollTo(0, 0); }}
+                              aria-label={`Continue: ${swimMeet.meetName || "this meet"}`}
+                              style={{ background: TM.swim, color: "#FFFFFF", border: "none", borderRadius: 14, padding: "12px 14px 14px", cursor: "pointer", textAlign: "left",
+                                       display: "flex", alignItems: "center", gap: 12, boxShadow: "0 4px 12px rgba(11,63,204,0.25)" }}>
+                              <span style={{ flex: 1, minWidth: 0 }}>
+                                <span style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "rgba(255,255,255,0.22)", borderRadius: 8, padding: "2px 8px", fontSize: 12, fontWeight: 900, letterSpacing: 1 }}>▶ CONTINUE</span>
+                                <span style={{ display: "block", fontSize: 22, fontWeight: 900, marginTop: 6, lineHeight: 1.15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{swimMeet.meetName || "Meet with no name yet"}</span>
+                                <span style={{ display: "block", fontSize: 14, fontWeight: 700, marginTop: 4, opacity: 0.95 }}>
+                                  {[md ? md.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) : null, swimMeet.pool || "25y", `${swimMeet.lanes || 8} lanes`, `${swimMeet.events.length} event${swimMeet.events.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
+                                </span>
+                                {liveEv > 0 && (<>
+                                  <span style={{ display: "block", fontSize: 13, fontWeight: 800, marginTop: 6 }}>{swumEv} of {liveEv} event{liveEv === 1 ? "" : "s"} swum</span>
+                                  <span style={{ display: "block", height: 8, borderRadius: 4, background: "rgba(255,255,255,0.3)", marginTop: 5, overflow: "hidden" }}>
+                                    <span style={{ display: "block", height: "100%", width: `${Math.round(100 * Math.min(1, swumEv / liveEv))}%`, background: "#FFFFFF", borderRadius: 4 }} />
+                                  </span>
+                                </>)}
+                              </span>
+                              <span style={{ flex: "none", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                                <span style={{ width: 58, height: 58, borderRadius: "50%", background: "#FFFFFF", color: TM.swim, display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name={swimMeet.events.length ? "race" : "setup"} size={30} /></span>
+                                <span style={{ fontSize: 13, fontWeight: 900 }}>{swimMeet.events.length ? "Race" : "Setup"}</span>
+                              </span>
+                            </button>
+                          )}
 
                           <button onClick={() => {
                             const hasWork = !swimMeet._id && (swimMeet.meetName || swimMeet.events.length > 0);
@@ -6478,84 +6521,81 @@ ${html}</body></html>`);
                             setSwimLiveCode(null);
                             setSwimSetupStep(1); setSwimView("setup");
                           }}
-                            style={{ background:"#EFEDE8", border:"2px solid #04613F", borderRadius:8, padding:"22px 24px", textAlign:"left", cursor:"pointer", display:"flex", alignItems:"center", gap:18 }}>
-                            <div style={{ fontSize:40, lineHeight:1 }}>🏊</div>
-                            <div>
-                              <div style={{ fontFamily:"var(--tm-font)", fontSize:26, letterSpacing:0.5, color:"#04613F" }}>New Meet</div>
-                              <div style={{ fontSize:14, color:"#3D434B", marginTop:2 }}>Set up events, heats, and swimmers</div>
-                            </div>
-                            <div style={{ marginLeft:"auto", fontSize:22, color:"#04613F" }}>→</div>
+                            style={{ minHeight: 64, borderRadius: 16, border: "none", background: TM.run, color: "#FFFFFF", fontSize: 22, fontWeight: 900, cursor: "pointer",
+                                     display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
+                            <PdIcon name="plus" size={26} width={3} /> New meet
                           </button>
 
                           {swimSavedMeets.length > 0 && (
-                            <div style={{ background:"#EFEDE8", border:"2px solid #C9C5BC", borderRadius:8, padding:12, display:"flex", flexDirection:"column", gap:8 }}>
-                              <div style={{ ...TM_LABEL }}>Saved meets</div>
-                              {swimSavedMeets.length === 0 ? (
-                                <div style={{ fontSize:14, color:"#3D434B", textAlign:"center", padding:"12px 0" }}>No saved meets yet. Tap New Meet to start one.</div>
-                              ) : swimSavedMeets.map(meet => (
-                                <div key={meet.id} style={{ background:"#EFEDE8", borderRadius:6, padding:"10px 12px", display:"flex", alignItems:"center", justifyContent:"space-between", gap:10 }}>
-                                  <div style={{ minWidth:0 }}>
-                                    <div style={{ fontWeight:700, fontSize:14, color:"#0B0D10" }}>{meet.meetName}</div>
-                                    <div style={{ fontSize:14, color:"#3D434B" }}>{meet.pool} · {asList(meet.events).length} events · {meet.savedAt}</div>
-                                  </div>
-                                  <div style={{ display:"flex", gap:6, flexShrink:0 }}>
-                                    <button onClick={() => loadSwimMeet(meet)} style={{ ...btnStyle("#8A5A00"), padding:"5px 14px", fontSize:14 }}>Load</button>
-                                    {swimDeleteMeetConfirm === meet.id ? (
-                                      <>
-                                        <button onClick={() => { persistSwimMeets(swimSavedMeets.filter(m => m.id !== meet.id)); setSwimDeleteMeetConfirm(null); }} style={{ ...btnStyle("#04613F"), padding:"5px 10px", fontSize:14 }}>Delete?</button>
-                                        <button onClick={() => setSwimDeleteMeetConfirm(null)} style={{ ...btnStyle("#3D434B", true), padding:"5px 10px", fontSize:14 }}>No</button>
-                                      </>
+                            <div>
+                              <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", margin: "4px 2px 6px" }}>
+                                <span style={{ fontWeight: 900, fontSize: 16 }}>Saved meets</span>
+                                <span style={{ fontSize: 12, fontWeight: 700, color: PD.sub }}>{swimSavedMeets.length} saved</span>
+                              </div>
+                              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                              {swimSavedMeets.map(meet => {
+                                const d = dateOf(meet);
+                                const done = !!(d && d < today);
+                                const nEv = asList(meet.events).length;
+                                const confirming = swimDeleteMeetConfirm === meet.id;
+                                const actBtn = (color, filled) => ({ minWidth: 64, minHeight: 56, borderRadius: 10, cursor: "pointer", padding: "4px 6px", fontSize: 12, fontWeight: 900,
+                                  display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2,
+                                  background: filled ? color : "#FFFFFF", color: filled ? "#FFFFFF" : color, border: `2px solid ${filled ? color : TM.line}` });
+                                return (
+                                  <div key={meet.id} style={{ background: "#FFFFFF", border: `2px solid ${TM.line}`, borderRadius: 12, padding: "8px 8px 8px 10px", display: "flex", alignItems: "center", gap: 10 }}>
+                                    <div aria-hidden="true" style={{ width: 50, height: 52, borderRadius: 10, flex: "none", background: done ? TM.run : TM.swim, color: "#FFFFFF",
+                                                                      display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", lineHeight: 1 }}>
+                                      <span style={{ fontSize: 11, fontWeight: 900, letterSpacing: 1 }}>{d ? MON[d.getMonth()] : "NO"}</span>
+                                      <span style={{ fontSize: d ? 20 : 11, fontWeight: 900, marginTop: 3 }}>{d ? d.getDate() : "DATE"}</span>
+                                    </div>
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                      <div style={{ fontWeight: 900, fontSize: 16, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{meet.meetName || "No name"}</div>
+                                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 13, fontWeight: 700, color: PD.sub, marginTop: 3 }}>
+                                        <PdIcon name="pool" size={15} width={2.2} />
+                                        <span>{meet.pool || "25y"} · {meet.lanes || 8} lanes</span>
+                                        <span style={{ background: "#6B7280", color: "#FFFFFF", borderRadius: 8, padding: "1px 7px", fontSize: 12, fontWeight: 800 }}>{nEv} event{nEv === 1 ? "" : "s"}</span>
+                                        {done && <span style={{ background: PD.gold, color: TM.ink, borderRadius: 8, padding: "1px 7px", fontSize: 12, fontWeight: 900 }}>Done</span>}
+                                      </div>
+                                    </div>
+                                    {confirming ? (
+                                      <div style={{ display: "flex", gap: 6, flex: "none" }}>
+                                        <button onClick={() => { persistSwimMeets(swimSavedMeets.filter(m => m.id !== meet.id)); setSwimDeleteMeetConfirm(null); }} style={actBtn(TM.live, true)}>
+                                          <PdIcon name="trash" size={20} />Delete?</button>
+                                        <button onClick={() => setSwimDeleteMeetConfirm(null)} style={actBtn(TM.ink, false)}>
+                                          <PdIcon name="close" size={20} />No</button>
+                                      </div>
                                     ) : (
-                                      <button onClick={() => setSwimDeleteMeetConfirm(meet.id)} style={{ background:"none", border:"none", color:"#3D434B", fontSize:16, cursor:"pointer", padding:"0 4px" }}>×</button>
+                                      <div style={{ display: "flex", gap: 6, flex: "none" }}>
+                                        <button onClick={() => loadSwimMeet(meet)} style={actBtn(TM.swim, true)}>
+                                          <PdIcon name="up" size={20} />Load</button>
+                                        <button onClick={() => setSwimDeleteMeetConfirm(meet.id)} style={actBtn(PD.sub, false)}>
+                                          <PdIcon name="trash" size={20} />Delete</button>
+                                      </div>
                                     )}
                                   </div>
-                                </div>
-                              ))}
+                                );
+                              })}
+                              </div>
                             </div>
                           )}
 
-                          <button onClick={() => setSwimView("athletes")}
-                            style={{ background:"#EFEDE8", border:"2px solid #04613F", borderRadius:8, padding:"22px 24px", textAlign:"left", cursor:"pointer", display:"flex", alignItems:"center", gap:18 }}>
-                            <div style={{ fontSize:40, lineHeight:1 }}>👥</div>
-                            <div>
-                              <div style={{ fontFamily:"var(--tm-font)", fontSize:26, letterSpacing:0.5, color:"#04613F" }}>Swim Teams</div>
-                              <div style={{ fontSize:14, color:"#3D434B", marginTop:2 }}>
-                                {swimAthletes.length === 0 ? "Manage swimmers and teams" : `${swimAthletes.length} swimmer${swimAthletes.length !== 1 ? "s" : ""} in library`}
-                              </div>
-                            </div>
-                            <div style={{ marginLeft:"auto", fontSize:22, color:"#04613F" }}>→</div>
-                          </button>
-
-                          <button onClick={() => setSwimView("archive")}
-                            style={{ background:"#EFEDE8", border:"2px solid #04613F", borderRadius:8, padding:"22px 24px", textAlign:"left", cursor:"pointer", display:"flex", alignItems:"center", gap:18 }}>
-                            <div style={{ fontSize:40, lineHeight:1 }}>📁</div>
-                            <div>
-                              <div style={{ fontFamily:"var(--tm-font)", fontSize:26, letterSpacing:0.5, color:"#04613F" }}>Past Meets</div>
-                              <div style={{ fontSize:14, color:"#3D434B", marginTop:2 }}>
-                                {swimArchive.length === 0 ? "No past meets yet" : `${swimArchive.length} meet${swimArchive.length !== 1 ? "s" : ""} archived`}
-                              </div>
-                            </div>
-                            <div style={{ marginLeft:"auto", fontSize:22, color:"#04613F" }}>→</div>
-                          </button>
-
-                          <button onClick={() => setSwimView("files")}
-                            style={{ background:"#EFEDE8", border:"2px solid #04613F", borderRadius:8, padding:"22px 24px", textAlign:"left", cursor:"pointer", display:"flex", alignItems:"center", gap:16 }}>
-                            <div style={{ fontSize:40, lineHeight:1 }}>📂</div>
-                            <div>
-                              <div style={{ fontFamily:"var(--tm-font)", fontSize:26, letterSpacing:0.5, color:"#04613F" }}>Import &amp; export</div>
-                              <div style={{ fontSize:14, color:"#3D434B", marginTop:2 }}>Hy-Tek files, results, ribbon labels</div>
-                            </div>
-                            <div style={{ marginLeft:"auto", fontSize:22, color:"#04613F" }}>→</div>
-                          </button>
+                          <div style={{ display: "flex", gap: 8 }}>
+                            {tile(() => setSwimView("athletes"), PD.teams, "people", "Swim teams",
+                              swimAthletes.length === 0 ? "Swimmers & teams" : `${swimAthletes.length} swimmer${swimAthletes.length !== 1 ? "s" : ""}`)}
+                            {tile(() => setSwimView("archive"), PD.past, "folder", "Past meets",
+                              swimArchive.length === 0 ? "None yet" : `${swimArchive.length} meet${swimArchive.length !== 1 ? "s" : ""}`)}
+                            {tile(() => setSwimView("files"), PD.files, "file", "Import & export", "Hy-Tek, results, labels")}
+                          </div>
 
                           <button onClick={() => { const m = buildSampleMeet(); loadSwimMeet({ ...m, id: undefined }); setSwimView("setup"); }}
-                            style={{ background:"none", border:"none", color:"#3D434B", fontSize:15, fontWeight:700, textDecoration:"underline", cursor:"pointer", padding:"6px 0" }}>
+                            style={{ background:"none", border:"none", color: PD.sub, fontSize:15, fontWeight:700, textDecoration:"underline", cursor:"pointer", padding:"8px 0", minHeight: 44 }}>
                             🧪 Try a sample meet (16 events, 40 made-up swimmers)
                           </button>
 
                         </div>
                       </div>
-                    )}
+                      );
+                    })()}
 
                     {/* ── SETUP — the same five-step wizard as the triathlon ── */}
                     {swimView === "setup" && (() => {
