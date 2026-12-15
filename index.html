@@ -1624,6 +1624,73 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:4px 6px;
         win.document.close();
       }
       function evTitle(ev) { return `Event ${evLabel(ev)} — ${ev.gender} ${ev.ageGroup} ${ev.distance} ${ev.stroke}`; }
+
+      // ── Results printout: one final result per event, events one after another ──
+      // style "hytek" = Meet Manager look; "studio" = swimmeet.studio look.
+      function resultsRowsOf(ev) {
+        const all = ev.heats.flatMap(h => h.lanes.filter(l => l.name).map(l => ({ ...l, heatNum: h.heatNum })));
+        const fin = all.filter(s => s.finalMs != null && !s.dq && !s.scratch).sort((a, b) => a.finalMs - b.finalMs);
+        const pts = [6, 4, 3, 2, 1];
+        return [
+          ...fin.map((s, i) => ({ s, place: tiePlace(fin, i), pts: tiePoints(fin, i, pts), time: formatSwimTime(s.finalMs) })),
+          ...all.filter(s => s.dq).map(s => ({ s, place: null, mark: "DQ" })),
+          ...all.filter(s => !s.dq && !s.scratch && s.finalMs == null).map(s => ({ s, place: null, mark: "NS" })),
+        ];
+      }
+      function resultsEventsOf(meet, only) {
+        return resultEvents(meet.events).filter(ev => !only || ev.eventNum === only.eventNum)
+          .filter(ev => ev.heats.some(h => h.lanes.some(l => l.name && (l.finalMs != null || l.dq))));
+      }
+      function resultsDate(d) { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(d || ""); return m ? `${+m[2]}/${+m[3]}/${m[1]}` : (d || ""); }
+      function resultsReportHtml(meet, events, style) {
+        const unit = /m$/i.test(meet.pool || "") ? "Meter" : "Yard";
+        const teamName = c => ((meet.teams || []).find(t => t.code === c) || {}).name || c || "";
+        const nameLF = s => s.lastName ? `${s.lastName}, ${s.firstName || ""}` : (s.name || "").replace(/^(.*)\s(\S+)$/, "$2, $1");
+        const legs = s => (s.legs || []).filter(Boolean).length ? `<div class="legs">${s.legs.map((l, k) => l ? `${k + 1}) ${escHtml(l.name)}${l.age ? ` ${l.age}` : ""}` : "").filter(Boolean).join("&nbsp;&nbsp; ")}</div>` : "";
+        const seed = s => escHtml((s.seedTime || "NT").replace(/^:/, ""));
+        const time = r => r.mark || (r.time || "").replace(/^:/, "");
+        if (style === "hytek") {
+          return `<div class="mm">${events.map(ev => `<div class="ev"><div class="et">Event ${escHtml(evLabel(ev))}&nbsp;&nbsp;${escHtml(`${ev.gender} ${ev.ageGroup} ${ev.distance} ${unit} ${ev.stroke}`)}</div>
+<table><colgroup><col style="width:5%"><col style="width:31%"><col style="width:6%"><col style="width:27%"><col style="width:11%"><col style="width:12%"><col style="width:8%"></colgroup>
+<thead><tr><th></th><th>Name</th><th class="r">Age</th><th>Team</th><th class="r">Seed Time</th><th class="r">Finals Time</th><th class="r">Points</th></tr></thead><tbody>
+${resultsRowsOf(ev).map(r => `<tr><td class="r">${r.place || "---"}</td><td>${escHtml(isRelayEv(ev) ? r.s.name : nameLF(r.s))}${legs(r.s)}</td><td class="r">${escHtml(r.s.age || "")}</td><td>${escHtml(teamName(r.s.team))}</td><td class="r">${seed(r.s)}</td><td class="r">${time(r)}</td><td class="r">${r.pts || ""}</td></tr>`).join("")}
+</tbody></table></div>`).join("")}</div>`;
+        }
+        const strokeCol = st => /free/i.test(st) ? "#1E6FD9" : /back/i.test(st) ? "#7B2FBE" : /breast/i.test(st) ? "#1F7A3A" : /fly/i.test(st) ? "#D9650B" : /im|medley/i.test(st) ? "#C0262D" : "#455A64";
+        const codes = [...new Set(events.flatMap(ev => ev.heats.flatMap(h => h.lanes.map(l => l.team))).filter(Boolean))].sort();
+        const palette = ["#0B3FCC", "#1F7A3A", "#C0262D", "#D9650B", "#7B2FBE", "#00838F", "#8A5A00", "#455A64"];
+        const tc = c => palette[codes.indexOf(c) % palette.length] || "#999";
+        const medal = p => p === 1 ? "#F2C230" : p === 2 ? "#BFC5CC" : p === 3 ? "#CD8A4A" : "#FFFFFF";
+        return `<div class="legend">${codes.map(c => `<span><i style="background:${tc(c)}"></i>${escHtml(teamName(c))}</span>`).join("")}</div>
+<div class="st">${events.map(ev => `<div class="ev"><div class="et" style="background:${strokeCol(ev.stroke)}">Event ${escHtml(evLabel(ev))} · ${escHtml(`${ev.gender} ${ev.ageGroup} ${ev.distance} ${ev.stroke}`)}</div><table>
+${resultsRowsOf(ev).map(r => `<tr><td class="pl"><span class="pc" style="background:${medal(r.place)}">${r.place || r.mark}</span></td><td><span class="dot" style="background:${tc(r.s.team)}"></span>${escHtml(r.s.name)} <span class="sd">${escHtml(r.s.age || "")}</span>${legs(r.s)}</td><td class="r sd">${seed(r.s)}</td><td class="r tm">${time(r)}</td><td class="r sd">${r.pts ? r.pts + " pt" : ""}</td></tr>`).join("")}
+</table></div>`).join("")}</div>`;
+      }
+      function openResultsReport(meet, style, only) {
+        const events = resultsEventsOf(meet, only);
+        if (!events.length) { alert("No times yet."); return; }
+        const win = window.open("", "_blank");
+        if (!win) { alert("Allow pop-ups for this site to open the printout."); return; }
+        const title = meet.meetName || "Swim Meet", when = resultsDate(meet.date);
+        const head = style === "hytek"
+          ? `<div class="mh"><span>${escHtml(meet.facility || "")}</span><span>swimmeet.studio · ${escHtml(when)}</span></div><h1 class="c">${escHtml(title)}${when ? " - " + escHtml(when) : ""}</h1><h2 class="c">Results</h2>`
+          : `<div class="top"><div><h1>${escHtml(title)}</h1><div class="sub">${escHtml([meet.facility, when, meet.pool, "Results"].filter(Boolean).join(" · "))}</div></div><div class="sub">swimmeet.studio</div></div>`;
+        win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escHtml(title)} - Results</title>
+<style>*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#000;margin:0;padding:16px;font-size:13px}@page{size:Letter;margin:.5in}
+.bar{display:flex;gap:8px;margin-bottom:14px}.bar button{font:700 15px Arial;padding:10px 16px;border:2px solid #0B0D10;background:#0B0D10;color:#fff;border-radius:6px}
+table{width:100%;border-collapse:collapse}.r{text-align:right;white-space:nowrap}.legs{font-size:.85em;color:#333;padding-left:8px}.ev{break-inside:avoid}
+.mm{font-size:11px}.mh{display:flex;justify-content:space-between;font-size:10px;border-bottom:1px solid #000;padding-bottom:2px}.c{text-align:center}h1.c{font-size:14px;margin:8px 0 0}h2.c{font-size:12px;margin:2px 0 10px}
+.mm .ev{margin:0 0 10px}.mm .et{font-weight:700;font-size:11.5px;margin-bottom:1px}.mm table{table-layout:fixed}.mm th{text-align:left;border-top:3px double #000;border-bottom:3px double #000;padding:2px 3px}.mm th.r{text-align:right}.mm td{padding:1px 3px}
+.top{display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid #0B3FCC;padding-bottom:6px;margin-bottom:8px}.top h1{font-size:18px;margin:0}.sub{color:#555;font-size:11px}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:11px;margin:0 0 8px}.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+.st .ev{margin:0 0 9px;border:1px solid #ddd;border-radius:6px;overflow:hidden}.st .et{color:#fff;font-weight:700;padding:4px 8px;font-size:12px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.st td{padding:3px 5px;border-top:1px solid #eee}.pl{width:24px}.pc{display:inline-block;min-width:19px;height:19px;line-height:17px;border-radius:10px;text-align:center;font-weight:700;border:1px solid #bbb;font-size:10px;padding:0 2px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.tm{font-weight:700}.sd{color:#777;font-size:.9em}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@media(min-width:760px){.st{column-count:2;column-gap:16px}}@media print{.bar{display:none}body{padding:0}.st{column-count:2;column-gap:16px}}</style></head><body>
+<div class="bar"><button onclick="window.print()">Print</button><button onclick="window.close()" style="background:#fff;color:#0B0D10">Close</button></div>
+${head}${resultsReportHtml(meet, events, style)}</body></html>`);
+        win.document.close();
+      }
       function legsLine(sw) { return sw.legs && sw.legs.length ? `<div class="legs">${sw.legs.map(l => escHtml(l.name) + (l.age ? ` (${l.age})` : "")).join(", ")}</div>` : ""; }
       function meetSubtitle(meet) { return [meet.facility, meet.date, meet.pool].filter(Boolean).join(" · "); }
       function seededEvents(meet) { return meet.events.filter(ev => ev.heats.some(h => h.lanes.some(l => l.name))); }
@@ -2691,6 +2758,29 @@ ${html}</body></html>`);
                 <div style={TM_CAPTION}>Relays print one label per swimmer. A swimmer who was DQ'd or didn't swim gets no label.</div>
               </div>
             )}
+          </div>
+        );
+      }
+      function SwimResultsCard({ meet }) {
+        const [style, setStyleRaw] = useState(() => { try { return localStorage.getItem("swim-results-style") || "hytek"; } catch (_) { return "hytek"; } });
+        const setStyle = v => { setStyleRaw(v); try { localStorage.setItem("swim-results-style", v); } catch (_) {} };
+        const n = resultsEventsOf(meet).length;
+        const tile = (v, pic, label) => (
+          <button key={v} onClick={() => setStyle(v)} aria-pressed={style === v}
+            style={{ flex: "1 1 140px", display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", borderRadius: 8, fontSize: 15, fontWeight: 800, cursor: "pointer",
+              background: style === v ? "#E6EEFF" : "#FFFFFF", border: `3px solid ${style === v ? "#0B3FCC" : TM.line}`, color: TM.ink }}>
+            {pic}<span>{label}</span>
+          </button>);
+        return (
+          <div style={{ ...rowStyle(TM.ink), margin: "0 0 12px", display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ fontWeight: 900, fontSize: 16 }}>📄 Meet results</div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {tile("hytek", <span style={{ width: 26, height: 30, border: "2px solid #0B0D10", background: "repeating-linear-gradient(#fff 0 4px,#0B0D10 4px 5px)" }} />, "Meet Manager look")}
+              {tile("studio", <span style={{ display: "flex", flexDirection: "column", gap: 2 }}><span style={{ width: 26, height: 8, background: "#1E6FD9", borderRadius: 2 }} /><span style={{ width: 26, height: 8, background: "#C0262D", borderRadius: 2 }} /><span style={{ width: 26, height: 8, background: "#F2C230", borderRadius: 2 }} /></span>, "swimmeet.studio look")}
+            </div>
+            <button onClick={() => openResultsReport(meet, style)} disabled={!n} style={{ ...btnStyle(TM.ink), opacity: n ? 1 : 0.5 }}>
+              🖨 Print results for all {n} event{n === 1 ? "" : "s"}
+            </button>
           </div>
         );
       }
@@ -6985,6 +7075,7 @@ ${html}</body></html>`);
                                   <button onClick={() => shareOrDownload(`${safeFileName(swimMeet.meetName)} - results.json`,
                                       JSON.stringify({ app: "swimmeet.studio", kind: "results", version: 1, meet: { meetName: swimMeet.meetName, date: swimMeet.date || null, meetUid: swimMeet.meetUid || null }, swims }, null, 1))}
                                     style={btnStyle(TM.ink, true)}>⬇ Export results</button>
+                                  <SwimResultsCard meet={swimMeet} />
                                   <SwimLabelsCard meet={swimMeet} />
                                 </div>
                               );
@@ -7091,7 +7182,7 @@ ${html}</body></html>`);
                                   {/* Print buttons */}
                                   <div style={{ display:"flex", gap:8, marginTop:8 }}>
                                     <button style={{ ...btnStyle("#3D434B", true), flex:1, fontSize:14 }}
-                                      onClick={() => printSwimResults(selEv, swimMeet.meetName)}>
+                                      onClick={() => { let st = "hytek"; try { st = localStorage.getItem("swim-results-style") || "hytek"; } catch (_) {} openResultsReport(swimMeet, st, selEv); }}>
                                       🖨 Print Results
                                     </button>
                                     <button style={{ ...btnStyle("#8A5A00", true), flex:1, fontSize:14 }}

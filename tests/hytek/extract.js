@@ -5,7 +5,8 @@ const NAMES = ["asList","formatSwimTime","parseSeedTime","genderLabel","ageGroup
  "HY_STROKES","hyAgeLabel","ageRangeOf","evLabel","parseHyv","buildHyv","SWIM_TEMPLATES","templateMeet","csvCells","parseSwimCsv",
  "SDIF_STROKES","SDIF_COURSE","normName","swimAgeOn","ageToday","bestsOf","addSwimsToAthletes","parseSdifResults","SDIF_AGE",
  "sdifLabelRows","hy3LabelRows","HY3_STROKES","hy3Voided","parseHytekHy3","addAthletesToLibrary","sameTeam","newId","isRelayEv","autoSeedEvent",
- "cutHundredth","tiePlace","tiePoints","computeTeamScores","meetSwims","resultEvents"];
+ "cutHundredth","tiePlace","tiePoints","computeTeamScores","meetSwims","resultEvents",
+ "escHtml","resultsRowsOf","resultsEventsOf","resultsDate","resultsReportHtml","openResultsReport"];
 function extract(src, name) {
   const re = new RegExp(`^\\s*(function ${name}\\s*\\(|const ${name}\\s*=)`, "m");
   const m = re.exec(src); if (!m) throw new Error("not found: " + name);

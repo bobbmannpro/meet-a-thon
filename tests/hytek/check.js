@@ -58,6 +58,25 @@ for (const [n, t] of [["hy3", hy3], ["cl2", cl2]]) {
   check(".hyv round trip keeps the age-up date", b.ageUpDate === "2027-06-01", `age-up date came back as ${b.ageUpDate}`);
 }
 
+// 6. Results printout: one final list per event, events run on, both looks.
+{
+  const lane = (lane, name, team, ms, extra = {}) => ({ lane, name, firstName: name.split(" ")[0], lastName: name.split(" ")[1], team, age: 9, seedTime: "NT", finalMs: ms, ...extra });
+  const meet = { meetName: "Fictional Test Meet", date: "2027-06-12", pool: "25y", facility: "Test Pool", teams: [{ code: "AAA", name: "Alpha Swim" }, { code: "BBB", name: "Beta Swim" }],
+    events: [
+      { eventNum: 1, gender: "Girls", ageGroup: "9-10", distance: 25, stroke: "Freestyle", heats: [
+        { heatNum: 1, lanes: [lane(1, "Ann Zed", "AAA", 20500), lane(2, "Bea Young", "BBB", 19000)] },
+        { heatNum: 2, lanes: [lane(1, "Cat Xu", "AAA", 18000), lane(2, "Dee Wu", "BBB", null, { dq: true }), lane(3, "Eve Vo", "AAA", null)] }] },
+      { eventNum: 2, gender: "Boys", ageGroup: "9-10", distance: 25, stroke: "Backstroke", heats: [{ heatNum: 1, lanes: [lane(1, "Fin Ude", "AAA", null)] }] },
+      { eventNum: 3, gender: "Boys", ageGroup: "9-10", distance: 50, stroke: "Freestyle", heats: [{ heatNum: 1, lanes: [lane(1, "Gus Tam", "BBB", 40100)] }] }] };
+  const evs = A.resultsEventsOf(meet);
+  check("results printout skips events with no times", evs.map(e => e.eventNum).join() === "1,3", `events: ${evs.map(e => e.eventNum).join()}`);
+  const rows = A.resultsRowsOf(evs[0]);
+  check("results printout puts both heats in one final list", rows.map(r => r.place || r.mark).join() === "1,2,3,DQ,NS" && rows[0].s.name === "Cat Xu", rows.map(r => `${r.s.name}:${r.place || r.mark}`).join(", "));
+  const mm = A.resultsReportHtml(meet, evs, "hytek"), st = A.resultsReportHtml(meet, evs, "studio");
+  check("Meet Manager look: Last, First, yard events, no heat lines", mm.includes("Xu, Cat") && mm.includes("25 Yard Freestyle") && !/Heat/.test(mm) && mm.includes("Alpha Swim"), "layout text missing");
+  check("swimmeet.studio look: first-last names, no heat lines", st.includes("Cat Xu") && !/Heat/.test(st), "layout text missing");
+}
+
 fs.unlinkSync(tmp);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;
