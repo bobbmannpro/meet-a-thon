@@ -9,7 +9,7 @@
 - Redone in the same look: the role picker (Host, Lane timer, Parent as big picture cards), sign in, the lane timer and parent join screens (one big code box, round lane buttons), Swim teams and each swimmer's page, Past meets, Import & export, Profile, and the save / go live pop-ups.
 - Lane timer phone during a meet: a round lane badge with the meet and code on top, event and heat pills, and the swimmer card edged in their team colour. The big READY / STOP button is unchanged.
 - Parent screen during a meet: the meet card has a big Cheer button and Leave; the cheered swimmer's row turns gold. Lanes are blue circles with a team dot, and finished heats show gold, silver and bronze place circles.
-- Side branch only; not live.
+- Live on swimmeet.studio from 2026-12-15 (late night).
 
 ## 2026-12-15 (night)
 - Every host screen now has the "pool deck" look of the new race screen: white cards, coloured shapes, a word with every picture.
@@ -19,7 +19,7 @@
 - Events: Add event, Seed all, Ready-made and Import are four coloured buttons. Each event has a stroke colour (Free blue, Back teal, Breast orange, Fly purple, IM pink, relays striped). Hold the dotted grip and drag an event to change the running order. Tap an event to open Seed, + Swimmer, Start, Edit and Delete.
 - Who's swimming: an import card on top brings in a team's entries file. Teams have a colour dot and a count. Each swimmer row shows the team dot, an age box and a stroke-coloured chip for each event.
 - Results: pick an event from stroke-coloured chips that scroll sideways. Places show as circles (gold, silver, bronze, then white), and a DQ is a red row with its reason. A bar at the bottom has Print results, Print labels and Export for Meet Manager. Team scores, Enter times, per-event printing, the results look picker, ribbon label options and Meet's over are still there.
-- Side branch only; not live.
+- Live on swimmeet.studio from 2026-12-15 (late night).
 
 ## 2026-12-15 (evening)
 - Race screen rebuilt for the pool deck. One big button always sits in the same spot at the bottom: ▶ START, then "Waiting for N lanes…" (with a Next heat button beside it), then ✋ Wait and "Next heat in 3". Reset is a small round ↺ by the clock.
@@ -29,14 +29,14 @@
 - When the start moves ends (25s to 50s and back), a yellow notice with a pool picture says to start at the other end.
 - The live session is a small 📡 pill (code and how many timers are on); tap it to open the panel. The Scratch, Relays and Combine buttons share one row.
 - Lane timer phone: before the start the big button is ✋ I'M READY. The timer taps it and holds the phone up, and the host sees the lane go green. It turns into STOP in the same spot when the race starts; a tap in the first 2 seconds is ignored so a late ready-tap can't record a finish.
-- Side branch only; not live.
+- Live on swimmeet.studio from 2026-12-15 (late night).
 
 ## 2026-12-15 (afternoon)
 - Results printout: Results → 📄 Meet results prints the whole meet in one of two looks, picked by tapping its picture: the Meet Manager look (one column, Last, First, seed, finals, points) or the swimmeet.studio look (two columns, a color band for each stroke, gold/silver/bronze place circles, a dot for each team). Events run one after another, each with one final list (no heat-by-heat list). The 🖨 Print Results button under one event uses the same look.
 - Race: once every swimmer in the heat has a time, the host clock stops at the last finish and the app moves to the next heat by itself after 3 seconds. A ✋ Wait button holds it there (to mark a DQ or fix a time).
 - Race: new start sound choice "No sound - my voice is the start". The clock starts at the START ALL tap, for when the starter says "Go" and taps with it.
 - Meet date: an events file from a past meet no longer sets this meet's date or age-up date, so labels and results show this meet's day.
-- Side branch only; not live.
+- Live on swimmeet.studio from 2026-12-15 (late night).
 
 ## 2026-12-15
 - Hy-Tek: setup import no longer makes a fake event from a results file; .hy3 DQ/no-show/scratch swims are left out; relay swimmers keep their labels past the splits line; .cl2 prelim-only times are kept; one label per swim when there's a prelim and a final; .hyv export writes the real age-up date.
