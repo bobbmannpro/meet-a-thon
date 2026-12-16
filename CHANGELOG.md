@@ -10,7 +10,7 @@
   - Lane timer, or a parent with another kind of file: a note at the top with "Open as Host".
   - Not signed in yet: the note says the file is ready and it opens after sign-in. A file Swim Meet Studio can't read gets a note saying so.
 - **Inside the app** printouts (heat sheets, results, labels) open the phone's print screen, saved files go to Downloads › Swim Meet Studio and the share sheet, and a lane timer keeps the screen on. None of this changes the website in a browser.
-- Not live yet: waits for his yes. Google Play upload also waits for his yes.
+- Live on swimmeet.studio 2026-12-16 (his yes: "Put it live"). Google Play upload still waits for his yes.
 
 ## 2026-12-16: Sizing pass, phone and computer
 
