@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The head-down swimmer in the stopwatch (icons/icon-maskable-512.png), on white. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/pool_white" />
+    <foreground android:drawable="@drawable/ic_launcher_fg" />
+</adaptive-icon>

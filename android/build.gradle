@@ -1,0 +1,6 @@
+// Swim Meet Studio Android app (2026-12-16). A small WebView shell around
+// https://swimmeet.studio that shows up in Android's "Open with" and "Share"
+// sheets for Hy-Tek meet files (.zip, .hy3, .cl2, .hyv, .ev3, .sd3).
+plugins {
+    id 'com.android.application' version '8.9.1' apply false
+}

@@ -1,0 +1,22 @@
+// Emulator check only (never shipped): a tiny app that hands meet files to
+// Swim Meet Studio the way a Files app or a zip viewer does, through a
+// content:// address with read permission granted for that one file.
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'studio.swimmeet.sender'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'studio.swimmeet.sender'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

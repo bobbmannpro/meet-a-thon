@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-16: Android app (Swim Meet Studio) and opening meet files from the phone
+
+- **New Android app** in `android/`: a plain Android app that opens swimmeet.studio full screen, with the stopwatch swimmer icon. Built on GitHub (`.github/workflows/android-swimmeet.yml`), which also tests it in an Android emulator.
+- **"Open with" and Share:** Swim Meet Studio now shows up when you open or share a .zip, .hy3, .cl2, .hyv or .ev3 file on Android, including files picked from inside a zip (those often come without their ending, so the first bytes say what they are).
+- **Where the file goes:** the app hands the file to swimmeet.studio, which works out what it is (results, entries, events or swimmers).
+  - Host: Import & export opens with an "Opened from your phone" card at the top and one button, Import results / entries / events / swimmers. Other choices sit under it, plus "Make ribbon labels instead" for a results file.
+  - Parent: a results file opens straight into "Labels from another meet" on the parent page.
+  - Lane timer, or a parent with another kind of file: a note at the top with "Open as Host".
+  - Not signed in yet: the note says the file is ready and it opens after sign-in. A file Swim Meet Studio can't read gets a note saying so.
+- **Inside the app** printouts (heat sheets, results, labels) open the phone's print screen, saved files go to Downloads › Swim Meet Studio and the share sheet, and a lane timer keeps the screen on. None of this changes the website in a browser.
+- Not live yet: waits for his yes. Google Play upload also waits for his yes.
+
 ## 2026-12-16: Sizing pass, phone and computer
 
 Checked every screen at phone size (360 wide) and computer size (1440 wide). Nothing scrolled sideways; these spots were cut off, wrapped badly or too small, and are fixed:

@@ -1,0 +1,53 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'studio.swimmeet.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'studio.swimmeet.app'
+        minSdk 29          // Android 10+: saving to Downloads needs no storage permission
+        targetSdk 35
+        // Bump versionCode for every Android change (Play refuses a repeat).
+        versionCode 1
+        versionName '1.0'
+        buildConfigField 'String', 'START_URL', '"https://swimmeet.studio/"'
+    }
+
+    // Phone install file: signed with the key in android/sideload.keystore so a
+    // newer install file updates the app in place. That key is only for installing
+    // straight on a phone. Google Play builds get their own upload key (TODO.md).
+    signingConfigs {
+        sideload {
+            storeFile file('../sideload.keystore')
+            storePassword 'swimmeet'
+            keyAlias 'sideload'
+            keyPassword 'swimmeet'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.sideload
+            manifestPlaceholders = [cleartext: 'false']
+        }
+        debug {
+            // Test copy for the emulator check: may load a local copy of the site.
+            applicationIdSuffix '.test'
+            signingConfig signingConfigs.sideload
+            manifestPlaceholders = [cleartext: 'true']
+        }
+    }
+
+    buildFeatures { buildConfig true }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

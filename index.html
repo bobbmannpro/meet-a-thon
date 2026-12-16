@@ -33,6 +33,62 @@
         window.dispatchEvent(new Event("swim-install-ready"));
       });
     </script>
+    <script>
+      // Android app (Swim Meet Studio from the phone's app list): the app gives this page
+      // window.SwimmeetAndroid. Inside it there are no pop-up windows or browser downloads,
+      // so printouts go to the phone's print screen and saved files go to Downloads and the
+      // share sheet. In a normal browser none of this runs.
+      (function () {
+        var A = window.SwimmeetAndroid;
+        if (!A) return;
+        document.documentElement.classList.add("in-android-app");
+        function toB64(buf) {
+          var bytes = new Uint8Array(buf), out = "", step = 0x8000;
+          for (var i = 0; i < bytes.length; i += step) out += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+          return btoa(out);
+        }
+        window.__swimAppSave = function (name, blobOrText, mime) {
+          var blob = blobOrText instanceof Blob ? blobOrText : new Blob([String(blobOrText)], { type: mime || "text/plain" });
+          return blob.arrayBuffer().then(function (buf) {
+            return A.shareFile(name, mime || blob.type || "application/octet-stream", toB64(buf));
+          });
+        };
+        // Printouts: the page writes the whole printout into an empty window, then closes it.
+        var realOpen = window.open;
+        window.open = function (url, target, features) {
+          if (url && url !== "about:blank") return realOpen.call(window, url, target, features);
+          var parts = [];
+          var fake = {
+            closed: false, focus: function () {}, print: function () {},
+            close: function () { fake.closed = true; },
+            document: {
+              open: function () { parts = []; },
+              write: function () { for (var i = 0; i < arguments.length; i++) parts.push(String(arguments[i])); },
+              writeln: function () { for (var i = 0; i < arguments.length; i++) parts.push(String(arguments[i]) + "\n"); },
+              close: function () {
+                var html = parts.join(""); parts = [];
+                var m = /<title>([\s\S]*?)<\/title>/i.exec(html);
+                var t = document.createElement("textarea"); t.innerHTML = m ? m[1] : "Swim Meet Studio";
+                try { A.printHtml(t.value || "Swim Meet Studio", html); } catch (e) {}
+              }
+            }
+          };
+          return fake;
+        };
+        // Saved files (a link with a download name and a blob: address).
+        var realClick = HTMLAnchorElement.prototype.click;
+        HTMLAnchorElement.prototype.click = function () {
+          if (this.download && /^blob:/.test(this.href)) {
+            var name = this.download;
+            fetch(this.href).then(function (r) { return r.blob(); })
+              .then(function (b) { return window.__swimAppSave(name, b, b.type); })
+              .catch(function () {});
+            return;
+          }
+          return realClick.call(this);
+        };
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
@@ -1743,6 +1799,9 @@
       }
       async function shareOrDownload(filename, text) {
         const file = new File([text], filename, { type: "application/json" });
+        if (window.__swimAppSave) {
+          try { return (await window.__swimAppSave(filename, file, "application/json")) === "shared" ? "shared" : "downloaded"; } catch (e) { return "cancelled"; }
+        }
         try {
           if (navigator.canShare && navigator.canShare({ files: [file] }) && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) {
             await navigator.share({ files: [file], title: filename });
@@ -3789,7 +3848,7 @@ ${html}</body></html>`);
           ? (a, b) => String(a.meetName).localeCompare(b.meetName) || byEv(a, b) || ((a.place || 999) - (b.place || 999)) || String(a.relayLetter || "").localeCompare(b.relayLetter || "") || byName(a, b)
           : (a, b) => String(a.team).localeCompare(b.team) || byName(a, b) || String(a.meetName).localeCompare(b.meetName) || byEv(a, b));
       }
-      function OtherMeetLabelsCard({ myTeam, onAddTimes }) {
+      function OtherMeetLabelsCard({ myTeam, onAddTimes, incoming, onIncomingRead }) {
         const [data, setData] = useState(null);     // { meets, teams, rows, files }
         const [err, setErr] = useState(null);
         const [busy, setBusy] = useState(false);
@@ -3816,6 +3875,10 @@ ${html}</body></html>`);
           } catch (e) { setErr("Couldn't read that file."); }
           setBusy(false);
         }
+        // A results file opened from the phone (Android app) is read straight away.
+        useEffect(() => {
+          if (incoming && incoming.length) { pick(incoming); if (onIncomingRead) onIncomingRead(); }
+        }, [incoming]);
         const teamCodes = data ? Object.keys(data.teams).filter(c => data.rows.some(r => r.team === c)).sort((a, b) => String(data.teams[a]).localeCompare(data.teams[b])) : [];
         const inTeam = data ? data.rows.filter(r => !team || r.team === team) : [];
         const kids = [...new Set(inTeam.map(who))].sort();
@@ -4013,6 +4076,74 @@ ${html}</body></html>`);
         }
         return [{ name: file.name, text: await file.text() }];
       }
+      // ── Files opened from the phone into the Android app ("Open with" or Share) ──
+      // The app hands over each file's bytes; a file picked from inside a zip may come
+      // without its .hy3/.cl2 ending, so the first bytes say what it is.
+      const SWIM_FILE_KINDS = { results: "Results", entries: "Entries", events: "Events", athletes: "Swimmers", program: "Program" };
+      async function swimFileKind(file) {
+        if (/\.json$/i.test(file.name)) {
+          try { const d = JSON.parse(await file.text()); return d && SWIM_FILE_KINDS[d.kind] ? d.kind : null; } catch (_) { return null; }
+        }
+        if (/\.csv$/i.test(file.name)) return "athletes";
+        if (!/\.(zip|hy3|cl2|hyv|sd3)$/i.test(file.name)) return null;
+        let texts = [];
+        try { texts = await hytekTexts(file); } catch (_) { return null; }
+        const ks = texts.map(({ name, text }) => {
+          const t = String(text || "").replace(/^\uFEFF/, "");
+          if (/\.hyv$/i.test(name)) return "events";
+          if (/\.hy3$/i.test(name)) return /^A107/.test(t) ? "results" : /^A102/.test(t) ? "entries" : "athletes";
+          return t.slice(11, 13) === "02" ? "results" : "entries";   // .cl2 / .sd3: file code 02 = meet results
+        });
+        return ["results", "entries", "events", "athletes"].find(k => ks.includes(k)) || null;
+      }
+      async function swimAppFilesFrom(list) {
+        const files = [], names = [], errors = [];
+        for (const x of list || []) {
+          let name = String((x && x.name) || "file").split(/[\\/]/).pop();
+          if (!x || x.error) { errors.push(`${name}: ${(x && x.error) || "couldn't read it"}`); continue; }
+          const bin = atob(x.b64 || "");
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          if (!/\.(zip|hy3|cl2|hyv|sd3|ev3|json|csv)$/i.test(name)) {
+            const head = bin.slice(0, 400).replace(/^\uFEFF/, "");
+            name += head.startsWith("PK") ? ".zip" : /^A1/.test(head) ? ".hy3" : /^A0/.test(head) ? ".cl2"
+              : /^\s*[{[]/.test(head) ? ".json" : /^[^\r\n;]*;[^\r\n]*;/.test(head) ? ".hyv" : "";
+          }
+          files.push(new File([bytes], name, { type: x.mime || "application/octet-stream" }));
+          names.push(name);
+        }
+        const kinds = [];
+        for (const f of files) kinds.push(await swimFileKind(f));
+        const kind = ["results", "entries", "events", "athletes", "program"].find(k => kinds.includes(k)) || null;
+        return { files, names, kind, errors, at: Date.now() };
+      }
+      // The note at the top of the screen while a file from the phone waits for a place to go.
+      function SwimAppFilesBar({ got, where, role, onHost, onDismiss }) {
+        if (!got) return null;
+        const any = got.files.length > 0;
+        const names = got.names.join(", ");
+        let text = null, action = null;
+        if (!any) text = `Couldn't open that file. ${got.errors.join(" · ")}`;
+        else if (!got.kind) text = `Swim Meet Studio can't read ${names}. Meet Manager and Team Manager files work (.zip, .hy3, .cl2, .hyv).`;
+        else if (where === "signin") text = `${names} is ready. Sign in and it opens.`;
+        else if (where === "picker") text = got.kind === "results"
+          ? `${names} is ready. Pick Host to bring the times in, or Parent to print ribbon labels.`
+          : `${names} is ready. Pick Host to bring it in.`;
+        else if (role === "timer" || (role === "spectator" && got.kind !== "results")) {
+          text = `${names} is ${got.kind === "results" ? "a results" : `an ${SWIM_FILE_KINDS[got.kind].toLowerCase()}`} file. Open Swim Meet Studio as Host to bring it in.`;
+          action = <button onClick={onHost} style={{ ...btnStyle(TM.navy), minHeight: 44, fontSize: 15, padding: "6px 14px" }}>Open as Host</button>;
+        } else return null;
+        return (
+          <div role="status" style={{ background: "#EAF3F8", borderBottom: `2px solid ${TM.line}`, padding: "10px 14px" }}>
+            <div style={{ maxWidth: 640, margin: "0 auto", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <PdIcon name="file" size={22} />
+              <span style={{ flex: "1 1 200px", fontSize: 15, fontWeight: 700, wordBreak: "break-word" }}>{text}</span>
+              {action}
+              <button onClick={onDismiss} style={{ ...btnStyle(TM.ink, true), minHeight: 44, fontSize: 15, padding: "6px 12px" }}>{any && got.kind ? "Not now" : "OK"}</button>
+            </div>
+          </div>
+        );
+      }
       function athletesCsv(list, teams) {
         const q = v => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
         const rows = [["Last name", "First name", "Gender", "Birthday", "Age today", "Team code", "Team"]];
@@ -4024,8 +4155,10 @@ ${html}</body></html>`);
       // Every file in and out of a swim meet, in one place, named the way
       // coaches already know them from Hy-Tek: athletes, events, entries,
       // program, results.
-      function SwimFilesPage({ meet, teams, athletes, onImport, onExport, myTeam, setMyTeam }) {
+      function SwimFilesPage({ meet, teams, athletes, onImport, onExport, myTeam, setMyTeam, incoming, onIncomingDone }) {
         const [msg, setMsg] = useState(null);
+        const [labelFiles, setLabelFiles] = useState(null);
+        const msgRef = useRef(null), labelRef = useRef(null);
         const [busy, setBusy] = useState(null);
         const [who, setWho] = useState(() => { try { return localStorage.getItem("swim-files-who") || "coach"; } catch (_) { return "coach"; } });
         const pickWho = w => { setWho(w); try { localStorage.setItem("swim-files-who", w); } catch (_) {} };
@@ -4041,6 +4174,18 @@ ${html}</body></html>`);
           try { setMsg(await onImport(section, Array.from(files))); }
           catch (e) { setMsg({ ok: false, text: (e && e.message) || "Couldn't read that file." }); }
           setBusy(null);
+        }
+        // A file opened from the phone: one tap brings it in as what it looks like.
+        async function takeIncoming(section) {
+          const files = incoming.files;
+          if (onIncomingDone) onIncomingDone();
+          await pick(section, files);
+          setTimeout(() => msgRef.current && msgRef.current.scrollIntoView({ block: "center", behavior: "smooth" }), 60);
+        }
+        function incomingLabels() {
+          setLabelFiles(incoming.files);
+          if (onIncomingDone) onIncomingDone();
+          setTimeout(() => labelRef.current && labelRef.current.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
         }
         async function exp(section, fmt) {
           setMsg(null);
@@ -4077,6 +4222,34 @@ ${html}</body></html>`);
           <div>
             <PdHead icon="file" color={PD.files} title="Import & export" sub="Every file for a swim meet, in one place. Files share by text or email from a phone." />
 
+            {incoming && incoming.files.length > 0 && (() => {
+              const k = incoming.kind, needsMeet = s => s === "entries" && !hasMeet;
+              const alt = ["athletes", "events", "entries", "results"].filter(x => x !== k);
+              return (
+                <div style={{ ...PD_CARD, marginTop: 12, borderColor: TM.navy, borderWidth: 3 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <span aria-hidden="true" style={{ width: 46, height: 46, borderRadius: 12, background: TM.navy, color: "#FFFFFF", flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name="file" size={26} /></span>
+                    <div style={{ fontSize: 20, fontWeight: 900, lineHeight: 1.1 }}>Opened from your phone</div>
+                  </div>
+                  <div style={{ fontSize: 15, fontWeight: 700, marginTop: 8, wordBreak: "break-word" }}>{incoming.names.join(", ")}</div>
+                  <div style={{ fontSize: 15, fontWeight: 600, color: PD.sub, marginTop: 4 }}>
+                    {k ? `It looks like ${k === "athletes" ? "a swimmers" : k === "events" ? "an events" : `a${k === "entries" ? "n" : ""} ${SWIM_FILE_KINDS[k].toLowerCase()}`} file.` : "Pick what kind of file this is."}</div>
+                  {needsMeet(k) && <div style={{ fontSize: 14, fontWeight: 800, color: TM.warn, marginTop: 6 }}>Import the events first. Entries go into a meet.</div>}
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+                    {k && <button onClick={() => takeIncoming(k)} disabled={!!busy || needsMeet(k)}
+                      style={{ ...btnStyle(TM.navy), flex: "1 1 100%", minHeight: 56, fontSize: 17, gap: 8, opacity: busy || needsMeet(k) ? 0.5 : 1 }}>
+                      <PdIcon name="up" size={20} /> Import {SWIM_FILE_KINDS[k].toLowerCase()}</button>}
+                    {k === "results" && <button onClick={incomingLabels} style={{ ...btnE, flex: "1 1 100%" }}><PdIcon name="label" size={20} /> Make ribbon labels instead</button>}
+                    {alt.map(x => (
+                      <button key={x} onClick={() => takeIncoming(x)} disabled={!!busy || needsMeet(x)}
+                        style={{ ...btnE, flex: "1 1 120px", fontSize: 14, minHeight: 44, opacity: busy || needsMeet(x) ? 0.5 : 1 }}>{k ? "As " : "Import as "}{SWIM_FILE_KINDS[x].toLowerCase()}</button>
+                    ))}
+                    <button onClick={onIncomingDone} style={{ ...btnE, flex: "1 1 120px", fontSize: 14, minHeight: 44 }}>Not now</button>
+                  </div>
+                </div>
+              );
+            })()}
+
             <div role="radiogroup" aria-label="I'm the" style={{ display: "flex", gap: 4, background: TM.bgAlt, borderRadius: 14, padding: 4 }}>
               {[["coach", "I'm a coach", "people"], ["host", "I'm hosting", "race"]].map(([k, l, ic]) => (
                 <button key={k} role="radio" aria-checked={who === k} onClick={() => pickWho(k)}
@@ -4107,7 +4280,7 @@ ${html}</body></html>`);
               </label>
             )}
 
-            {msg && <div role="status" style={{ ...rowStyle(msg.ok ? TM.run : TM.live), marginTop: 14, fontSize: 16, fontWeight: 700 }}>{msg.ok ? "✓ " : "✕ "}{msg.text}</div>}
+            {msg && <div ref={msgRef} role="status" style={{ ...rowStyle(msg.ok ? TM.run : TM.live), marginTop: 14, fontSize: 16, fontWeight: 700 }}>{msg.ok ? "✓ " : "✕ "}{msg.text}</div>}
 
             {card("athletes", "Swimmers", TM.run, "people", "Your team's swimmers: names, birthdays and times. Do this once a season; it's what makes entering meets quick.",
               <details open={!athletes.length} style={{ marginTop: 10, background: TM.bgAlt, borderRadius: 12, padding: "10px 12px" }}>
@@ -4147,7 +4320,7 @@ ${html}</body></html>`);
               null, "results",
               <button onClick={() => exp("results", "json")} disabled={!nResults} style={{ ...btnE, opacity: nResults ? 1 : 0.5 }}>{ex("Export results")}</button>)}
 
-            <OtherMeetLabelsCard myTeam={cur} onAddTimes={files => pick("results", files)} />
+            <div ref={labelRef}><OtherMeetLabelsCard myTeam={cur} onAddTimes={files => pick("results", files)} incoming={labelFiles} /></div>
           </div>
         );
       }
@@ -5211,6 +5384,8 @@ ${html}</body></html>`);
 
         // Lane timer: keep the phone's screen on while it's timing a lane.
         useEffect(() => {
+          const app = window.SwimmeetAndroid;
+          if (app && view === "swimlane" && swimLaneSession) { try { app.keepAwake(true); } catch (e) {} return () => { try { app.keepAwake(false); } catch (e) {} }; }
           if (view !== "swimlane" || !swimLaneSession || !navigator.wakeLock) return;
           let lock = null, gone = false;
           const take = () => navigator.wakeLock.request("screen").then(l => { if (gone) l.release(); else lock = l; }).catch(() => {});
@@ -6584,6 +6759,36 @@ ${html}</body></html>`);
           }
         }, [swimInviteLive]);
 
+        // ── Files opened from the phone (Android app: "Open with" or Share) ──
+        // The host lands on Import & export with the file waiting; a parent with a
+        // results file lands on ribbon labels. Before sign-in it waits at the top.
+        const [appFiles, setAppFiles] = useState(null);   // { files, names, kind, errors }
+        useEffect(() => {
+          const A = window.SwimmeetAndroid;
+          if (!A || !A.takeFiles) return;
+          let alive = true;
+          const take = async () => {
+            let list = [];
+            try { list = JSON.parse(A.takeFiles() || "[]"); } catch (_) {}
+            if (!list.length) return;
+            const got = await swimAppFilesFrom(list);
+            console.log(`swimmeet-android: got ${got.files.length} file(s), kind ${got.kind || "unknown"}: ${got.names.join(", ")}${got.errors.length ? " · " + got.errors.join(" · ") : ""}`);
+            if (alive) setAppFiles(got);
+          };
+          take();
+          window.addEventListener("swimmeet-android-files", take);
+          return () => { alive = false; window.removeEventListener("swimmeet-android-files", take); };
+        }, []);
+        useEffect(() => {
+          if (!appFiles || appFiles.used || !appFiles.files.length || !appFiles.kind || !signedIn) return;
+          if (effectiveRole === "host") { setView("swim"); setSwimView("files"); window.scrollTo(0, 0); }
+          else if (effectiveRole === "spectator" && appFiles.kind === "results") { setView("swimwatch"); window.scrollTo(0, 0); }
+        }, [appFiles, signedIn, effectiveRole]);
+        const appFilesBar = where => (
+          <SwimAppFilesBar got={appFiles} where={where} role={effectiveRole}
+            onHost={() => chooseRole("host")} onDismiss={() => setAppFiles(null)} />
+        );
+
         // A coach's invite link: their own page, no sign-in and no role picker.
         const inviteParam = linkParams.get("invite");
         if (inviteParam) return <SwimCoachInvite id={inviteParam.replace(/[^a-z0-9]/gi, "").slice(0, 40)} />;
@@ -6607,6 +6812,7 @@ ${html}</body></html>`);
           return (
             <div style={{ minHeight: "100vh", background: TM.bg, color: TM.ink, display: "flex", flexDirection: "column", maxWidth: 520, margin: "0 auto", width: "100%" }}>
               <SwimInstallBar />
+              {appFilesBar("picker")}
               <div style={{ padding: "28px 18px 6px", display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center" }}>
                 <SwimMark size={112} />
                 <div style={{ ...TM_WORD_STYLE, fontSize: 30, textTransform: "none", letterSpacing: -0.8, marginTop: 10 }}>swimmeet.studio</div>
@@ -6706,6 +6912,7 @@ ${html}</body></html>`);
           return (
             <div style={{ minHeight: "100vh", background: TM.bg, color: TM.ink }}>
               <SwimInstallBar />
+              {appFilesBar("signin")}
               <div style={{ maxWidth: 440, margin: "0 auto", padding: "16px 20px 0" }}>
                 <button onClick={() => setRolePickerOpen(true)}
                   style={{ ...btnStyle(TM.ink, true), gap: 8, padding: "0 14px" }}>
@@ -6825,6 +7032,7 @@ ${html}</body></html>`);
           <div style={{ minHeight: "100vh", background: TM.bg, fontFamily: "var(--tm-font)", color: TM.ink,
                         "--tm-navh": isHost ? "calc(78px + env(safe-area-inset-bottom))" : "0px", paddingBottom: "var(--tm-navh)" }}>
             <SwimInstallBar />
+            {appFilesBar("main")}
             {/* HEADER — brand on the left, the way out of this role on the right. */}
             <header style={{ background: TM.bg, padding: "8px 12px", maxWidth: 640, margin: "0 auto", boxSizing: "border-box",
                              display: "flex", alignItems: "center", gap: 10, minHeight: 64 }}>
@@ -8969,7 +9177,8 @@ ${html}</body></html>`);
 
                     {/* ── DEVICES ── */}
                     {swimView === "files" && (() => {
-                      return <SwimFilesPage meet={swimMeet} teams={swimTeamLib} athletes={swimAthletes} onImport={filesImport} onExport={filesExport} myTeam={myTeam} setMyTeam={setMyTeam} />;
+                      return <SwimFilesPage meet={swimMeet} teams={swimTeamLib} athletes={swimAthletes} onImport={filesImport} onExport={filesExport} myTeam={myTeam} setMyTeam={setMyTeam}
+                        incoming={appFiles && appFiles.kind && appFiles.files.length ? appFiles : null} onIncomingDone={() => setAppFiles(null)} />;
                     })()}
 
                     {swimView === "invites" && (
@@ -9431,7 +9640,9 @@ ${html}</body></html>`);
                       {swimWatchError && <div role="alert" style={{ marginTop: 10, fontSize: 15, color: TM.live, fontWeight: 800 }}>{swimWatchError}</div>}
                     </div>
                   )}
-                  {!connected && <OtherMeetLabelsCard myTeam={(() => { try { return localStorage.getItem("swim-my-team") || ""; } catch (_) { return ""; } })()} />}
+                  {(!connected || (appFiles && appFiles.kind === "results")) && <OtherMeetLabelsCard myTeam={(() => { try { return localStorage.getItem("swim-my-team") || ""; } catch (_) { return ""; } })()}
+                    incoming={effectiveRole === "spectator" && appFiles && appFiles.kind === "results" && !appFiles.used ? appFiles.files : null}
+                    onIncomingRead={() => setAppFiles(a => a && { ...a, used: true })} />}
 
                   {/* Connected view */}
                   {connected && (
