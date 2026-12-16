@@ -4387,8 +4387,8 @@ ${html}</body></html>`);
       const BILLING_APP = "swim";
       const BILLING_LIVE = false;
       const HOST_PLANS = [
-        { key: "year",  price: "$99", per: "a year",  note: "Best value — like $8.25 a month" },
-        { key: "month", price: "$12", per: "a month", note: "Month to month" },
+        { key: "year",  price: "$100", per: "a year",  note: "Best value — like $8.33 a month, saves $80" },
+        { key: "month", price: "$15",  per: "a month", note: "Month to month" },
       ];
       const billingCall = (name, data) => firebase.app().functions("us-central1").httpsCallable(name)(data || {}).then(r => r.data);
       // Access counts for this app when it came from a code or the owner, or from a subscription to this app.
@@ -7121,7 +7121,7 @@ ${html}</body></html>`);
                           <div style={{ ...TM_CAPTION, marginBottom: 6 }}>Check each one is in Stripe (Customers / Subscriptions), then switch on hosting.</div>
                           {Object.entries(pendingList).filter(([, v]) => v && v.app === "swimmeet.studio").map(([uid, v]) => (
                             <div key={uid} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 15, marginTop: 4 }}>
-                              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{(v && v.email) || uid}{v && v.plan ? ` · ${v.plan === "year" ? "$99 yearly" : "$12 monthly"}` : ""}</span>
+                              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{(v && v.email) || uid}{v && v.plan ? ` · ${v.plan === "year" ? "$100 yearly" : "$15 monthly"}` : ""}</span>
                               <button onClick={async () => { await rtdb.ref("hostAccess/" + uid).set({ via: "stripe", app: "swimmeet.studio", plan: (v && v.plan) || "", email: (v && v.email) || "", at: Date.now() }); rtdb.ref("hostPending/" + uid).remove().catch(() => {}); }}
                                 style={{ ...btnStyle(TM.run), minHeight: 38, padding: "0 10px", fontSize: 14 }}>Switch on</button>
                               <button onClick={() => rtdb.ref("hostPending/" + uid).remove().catch(() => {})} style={{ background: "none", border: "none", color: TM.live, fontWeight: 700, cursor: "pointer" }}>Dismiss</button>

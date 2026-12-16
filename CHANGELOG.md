@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-16 (night): new hosting prices, on the branch only
+
+- **Host sign-up page:** $100 a year ("like $8.33 a month, saves $80") or $15 a month, in place of $99 and $12. The owner's new-subscriber list says "$100 yearly" or "$15 monthly".
+- Subscribe buttons stay off (BILLING_LIVE is still false), so nobody can be charged yet, and nobody was ever charged the old prices.
+- Still needed before the buttons go on: the matching $15 monthly and $100 yearly prices in Stripe and in the billing functions (Claude Apps/timeathon-billing, on Bobby's PC).
+- Not live: on branch claude/project-thread-7ax5o0, waiting on Bobby's yes.
+
 ## 2026-12-16 (late evening): getting ready for Google Play
 
 - **App links:** the sign-up note and the Profile page link to swimmeet.studio/privacy.html instead of Timeathon's.
