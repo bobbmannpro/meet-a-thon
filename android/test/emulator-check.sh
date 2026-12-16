@@ -16,6 +16,7 @@ note() { echo "$*" | tee -a "$SUM"; }
 pass() { note "PASS  $*"; }
 fail() { note "FAIL  $*"; FAILS=$((FAILS + 1)); }
 
+python3 -c "import PIL" 2>/dev/null || python3 -m pip install --quiet --user pillow 2>/dev/null || python3 -m pip install --quiet --break-system-packages --user pillow
 adb wait-for-device
 adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done'
 note "Android $(adb shell getprop ro.build.version.release | tr -d '\r'), WebView $(adb shell dumpsys webviewupdate | grep -m1 'Current WebView package' | tr -d '\r')"
@@ -37,7 +38,13 @@ offer "Share, application/zip" -a android.intent.action.SEND -c android.intent.c
 
 shot() {   # small JPEG of the screen
   adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null || return
-  if command -v convert >/dev/null; then convert "$OUT/$1.png" -resize 300x -quality 50 "$OUT/$1.jpg" && rm -f "$OUT/$1.png"; fi
+  python3 - "$OUT/$1.png" "$OUT/$1.jpg" <<'PY' && rm -f "$OUT/$1.png"
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGB")
+im.thumbnail((360, 800))
+im.save(sys.argv[2], "JPEG", quality=55)
+PY
 }
 wait_log() {   # pattern, seconds
   local t=0
