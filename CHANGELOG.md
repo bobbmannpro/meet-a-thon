@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-16: Install app button and fresh app icons
+
+- **Install app bar at the top** on first open (role picker, sign-in and the main app): the app icon, a navy "Install app" button and "Not now".
+  - Android / Chrome: the button opens the phone's own install prompt (kept from page load in a small script in the head).
+  - iPhone / iPad: the button opens three picture steps in place (Share, Add to Home Screen, Add); the same button closes them and nothing on the page moves.
+  - Hidden once installed or opened from the home screen; "Not now" hides it for 14 days. Not shown on a coach's invite link page, or in browsers that can't install.
+- **App icons:** every icon was already the head-down stopwatch swimmer; the favicon, Apple touch icon, manifest and its icons now carry `?v=20261216` so phones and browsers fetch the new logo instead of an old saved copy. Manifest also lists the 180px icon and a scope.
+- Side branch only; not live.
+
 ## 2026-12-15 (evening): team invites
 - Host page: a new Invite teams card with two buttons, Invite email and Invite walkthrough. Invite email shows everything on one page; Invite walkthrough goes one step at a time (pick teams, due date, send, who's turned in).
 - Teams keep their coach's email. Add a team once and invite it to any meet.
