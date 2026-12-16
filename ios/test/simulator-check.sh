@@ -24,7 +24,7 @@ PL="$APP/Info.plist"
 for t in studio.swimmeet.hytek.hy3 studio.swimmeet.hytek.cl2 studio.swimmeet.hytek.hyv studio.swimmeet.hytek.ev3 public.zip-archive; do
   if plutil -p "$PL" | grep -q "\"$t\""; then pass "Info.plist offers the app for $t"; else fail "Info.plist offers the app for $t"; fi
 done
-plutil -p "$PL" | grep -q '"UIFileSharingEnabled" => true' && pass "saved files show in the Files app" || fail "UIFileSharingEnabled"
+plutil -p "$PL" | grep -Eq '"UIFileSharingEnabled" => (1|true)' && pass "saved files show in the Files app" || fail "UIFileSharingEnabled"
 
 python3 -m http.server 8000 --bind 127.0.0.1 >/dev/null 2>&1 &
 SERVER=$!

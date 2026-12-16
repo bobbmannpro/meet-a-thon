@@ -33,8 +33,10 @@ jobs:
     timeout-minutes: 50
     env:
       HAS_KEY: ${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.APPLE_TEAM_ID != '' }}
-      WANT_UPLOAD: ${{ github.event_name == 'workflow_dispatch' && inputs.upload }}
-      WANT_SHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.store_shots }}
+      # The Run workflow button only shows once this file is on main, so a push whose commit
+      # message has [testflight] or [store-shots] does the same from a side branch.
+      WANT_UPLOAD: ${{ (github.event_name == 'workflow_dispatch' && inputs.upload) || contains(github.event.head_commit.message, '[testflight]') }}
+      WANT_SHOTS: ${{ (github.event_name == 'workflow_dispatch' && inputs.store_shots) || contains(github.event.head_commit.message, '[store-shots]') }}
     steps:
       - uses: actions/checkout@v5
       - name: Use the newest Xcode (the App Store needs the iOS 26 SDK or later)
