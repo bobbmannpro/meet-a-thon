@@ -1,12 +1,13 @@
 # Changelog
 
-## 2026-12-16 (night): Continue with Google and Continue with Apple (not live yet)
+## 2026-12-16 (night): Continue with Google and Continue with Apple
 
 - **Sign-in screen:** a white "Continue with Google" button and a black "Continue with Apple" button above the email form, on Sign in and Create account. One tap opens Google's or Apple's own window (a full-page redirect if the browser blocks the window).
 - **Same accounts as Timeathon:** both sites use one Firebase project, so a Google or Apple account made on either works on both.
 - **First time in:** the account gets the name Google or Apple gives, with the role picked on this device (host or parent). If Apple hides the name, a short "Your name" screen asks for it, with "Cancel and sign out".
 - **Delete my account:** a Google or Apple account confirms with Google or Apple instead of typing a password.
 - **Inside the Android and iPhone apps:** the two buttons stay hidden. Google refuses sign-in inside an app's built-in browser, and an iPhone app that offers Google must also offer Apple's own native button. Email sign-in is unchanged there.
+- Live on swimmeet.studio 2026-12-16 (his yes: "Put it live").
 - **Before it works on swimmeet.studio:** swimmeet.studio has to be on Firebase Authentication's list of authorized domains (Timeathon's Google and Apple setup already covers the rest).
 
 ## 2026-12-16 (late evening): getting ready for Google Play
