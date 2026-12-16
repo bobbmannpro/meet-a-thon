@@ -43,6 +43,7 @@ Store pictures: `store/app-icon-512.png` and `store/feature-graphic-1024x500.png
    `SWIMMEET_UPLOAD_KEYSTORE_BASE64` = the whole text of `SWIMMEET_UPLOAD_KEYSTORE_BASE64.txt`.
 4. The next build leaves the signed .aab on the commit's checks (`swim-android: play bundle`).
 5. Play Console: create the app (package `studio.swimmeet.app`, free), keep Play App
-   Signing on, upload the .aab to a closed test.
+   Signing on, upload the .aab (internal test optional), then Production.
+   The Play account is an Organization account, so no 12-tester closed test is needed.
 
 Bump `versionCode` in `app/build.gradle` before every new Play upload.
