@@ -18,13 +18,26 @@ android {
 
     // Phone install file: signed with the key in android/sideload.keystore so a
     // newer install file updates the app in place. That key is only for installing
-    // straight on a phone. Google Play builds get their own upload key (TODO.md).
+    // straight on a phone.
+    // Google Play bundle (.aab): signed with Bobby's upload key, which never sits in
+    // this repo. GitHub writes it to a temp file from the secrets
+    // SWIMMEET_UPLOAD_KEYSTORE_BASE64 / SWIMMEET_UPLOAD_KEYSTORE_PASSWORD and sets
+    // SWIMMEET_UPLOAD_STORE for the bundle step only (README, Google Play).
+    def uploadStore = System.getenv('SWIMMEET_UPLOAD_STORE')
     signingConfigs {
         sideload {
             storeFile file('../sideload.keystore')
             storePassword 'swimmeet'
             keyAlias 'sideload'
             keyPassword 'swimmeet'
+        }
+        if (uploadStore) {
+            upload {
+                storeFile file(uploadStore)
+                storePassword System.getenv('SWIMMEET_UPLOAD_PASSWORD')
+                keyAlias 'upload'
+                keyPassword System.getenv('SWIMMEET_UPLOAD_PASSWORD')
+            }
         }
     }
 
@@ -33,7 +46,7 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.sideload
+            signingConfig uploadStore ? signingConfigs.upload : signingConfigs.sideload
             manifestPlaceholders = [cleartext: 'false']
         }
         debug {

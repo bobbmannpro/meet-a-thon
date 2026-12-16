@@ -24,10 +24,25 @@ Bump `versionCode` in `app/build.gradle` for every Android change.
 newer one updates the app in place. It is only for that; its password is in
 `app/build.gradle` on purpose.
 
-## TODO (needs Bobby)
+## Google Play
 
-- **Google Play:** Play builds need their own upload key, kept out of this repo.
-  Make it once, then add two GitHub secrets (Settings > Secrets and variables > Actions):
-  `SWIMMEET_UPLOAD_KEYSTORE_BASE64` and `SWIMMEET_UPLOAD_KEYSTORE_PASSWORD`.
-  Then the Play build (.aab) can be added to the workflow. Creating the Play listing
-  and uploading wait for his yes.
+The Play bundle (.aab) is built by the same workflow and signed with Bobby's
+**upload key** (alias `upload`), which never sits in this repo. Until the key's
+secrets exist, the workflow checks the signing path with a throwaway key and keeps nothing.
+
+Store pictures: `store/app-icon-512.png` and `store/feature-graphic-1024x500.png`.
+
+### TODO (needs Bobby, once)
+
+1. GitHub → this repo → Settings → Secrets and variables → Actions → New repository secret:
+   `SWIMMEET_UPLOAD_KEYSTORE_PASSWORD`, a new password of 20+ characters from your
+   password manager (save it there too).
+2. Actions → **Swim Meet Studio upload key (run once)** → Run workflow. When it's done, download
+   **swim-meet-studio-upload-key**, then press its trash icon (this repo is public).
+3. Keep `swim-meet-studio-upload.jks` somewhere safe. New secret
+   `SWIMMEET_UPLOAD_KEYSTORE_BASE64` = the whole text of `SWIMMEET_UPLOAD_KEYSTORE_BASE64.txt`.
+4. The next build leaves the signed .aab on the commit's checks (`swim-android: play bundle`).
+5. Play Console: create the app (package `studio.swimmeet.app`, free), keep Play App
+   Signing on, upload the .aab to a closed test.
+
+Bump `versionCode` in `app/build.gradle` before every new Play upload.

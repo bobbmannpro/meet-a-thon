@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-16 (evening): getting ready for Google Play
+
+- **Privacy page** at swimmeet.studio/privacy.html written for Swim Meet Studio (account, meets and swimmers, live meets, invites, files opened with the app, crash reports, kids' information, no ads or analytics). The sign-up note and the Profile page now link to it instead of Timeathon's.
+- **Delete your account page** at swimmeet.studio/delete-account.html: the in-app steps and how to ask by email (Google Play asks for a web page like this).
+- **Inside the Android app only:** the host sign-up page shows no prices and no Subscribe buttons, and Profile shows no Manage subscription button; it asks for a host code instead. Google Play allows other ways to pay only through its own programs. The website in a browser is unchanged.
+- **Play build:** the Android workflow also builds the Google Play bundle (.aab), signed with the upload key from two repo secrets. Until they exist it checks the signing path with a throwaway key. New run-once workflow "Swim Meet Studio upload key (run once)" makes the key. Store icon and banner in `android/store/`.
+- Side branch only; not live.
+
 ## 2026-12-16: Android app (Swim Meet Studio) and opening meet files from the phone
 
 - **New Android app** in `android/`: a plain Android app that opens swimmeet.studio full screen, with the stopwatch swimmer icon. Built on GitHub (`.github/workflows/android-swimmeet.yml`), which also tests it in an Android emulator.

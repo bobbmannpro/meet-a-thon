@@ -1,0 +1,46 @@
+# Run once: makes the Google Play upload key for Swim Meet Studio, locked with the
+# password in the repo secret SWIMMEET_UPLOAD_KEYSTORE_PASSWORD (Bobby types that
+# secret into GitHub himself; nobody else sees it).
+# It refuses to run if SWIMMEET_UPLOAD_KEYSTORE_BASE64 already exists, so a second
+# key can't replace the first by accident.
+# This repo is public, so anyone signed in to GitHub could download the result while
+# it exists. The key file is locked with the password, which is why it must be long
+# (20+ characters). Download it, then delete it from the run page straight away
+# (it is deleted after 1 day anyway). See android/README.md (Google Play).
+name: Swim Meet Studio upload key (run once)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  key:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Make the key
+        env:
+          KEY_PW: ${{ secrets.SWIMMEET_UPLOAD_KEYSTORE_PASSWORD }}
+          HAVE: ${{ secrets.SWIMMEET_UPLOAD_KEYSTORE_BASE64 != '' }}
+        run: |
+          set -e
+          if [ "$HAVE" = "true" ]; then echo "::error::SWIMMEET_UPLOAD_KEYSTORE_BASE64 already exists. Keep using that key."; exit 1; fi
+          if [ ${#KEY_PW} -lt 20 ]; then echo "::error::Add the secret SWIMMEET_UPLOAD_KEYSTORE_PASSWORD first (20 characters or more)."; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/key"; cd "$RUNNER_TEMP/key"
+          keytool -genkeypair -keystore swim-meet-studio-upload.jks -storetype PKCS12 -alias upload -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass:env KEY_PW -keypass:env KEY_PW -dname "CN=Swim Meet Studio, O=Bobbmann Productions LLC, C=US"
+          base64 -w0 swim-meet-studio-upload.jks > SWIMMEET_UPLOAD_KEYSTORE_BASE64.txt
+          FP=$(keytool -list -v -keystore swim-meet-studio-upload.jks -storepass:env KEY_PW -alias upload | grep 'SHA256:' | sed 's/.*SHA256: //')
+          echo "$FP" > upload-key-sha256.txt
+          {
+            echo "### Upload key made"
+            echo "1. Download **swim-meet-studio-upload-key** below, then press its trash icon to delete it here."
+            echo "2. Keep the .jks file somewhere safe (Google Drive is fine) with its password in your password manager."
+            echo "3. Paste the whole text of SWIMMEET_UPLOAD_KEYSTORE_BASE64.txt into a new repo secret with that name."
+            echo ""
+            echo "SHA-256: \`$FP\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swim-meet-studio-upload-key
+          path: ${{ runner.temp }}/key/
+          retention-days: 1

@@ -41,6 +41,41 @@ jobs:
           "$BT/apksigner" verify --verbose --print-certs "$APK"
           "$BT/aapt" dump badging "$APK" | head -n 12
 
+      # Google Play bundle (.aab), signed with Bobby's upload key from the repo secrets.
+      # Without those secrets this step only notes that the key isn't there yet.
+      - name: Google Play bundle
+        env:
+          KEY_B64: ${{ secrets.SWIMMEET_UPLOAD_KEYSTORE_BASE64 }}
+          KEY_PW: ${{ secrets.SWIMMEET_UPLOAD_KEYSTORE_PASSWORD }}
+        run: |
+          set -e
+          mkdir -p build/play
+          KS="$RUNNER_TEMP/upload.jks"
+          if [ -z "$KEY_B64" ] || [ -z "$KEY_PW" ]; then
+            # No upload key yet: check the signing path with a throwaway key and keep nothing.
+            KEY_PW="throwaway-$(date +%s%N)"; export KEY_PW
+            keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias upload -keyalg RSA -keysize 2048 -validity 2 \
+              -storepass:env KEY_PW -keypass:env KEY_PW -dname "CN=Throwaway test key" > /dev/null
+            cd android
+            SWIMMEET_UPLOAD_STORE="$KS" SWIMMEET_UPLOAD_PASSWORD="$KEY_PW" ./gradlew --no-daemon :app:bundleRelease
+            jarsigner -verify app/build/outputs/bundle/release/app-release.aab | grep -q 'jar verified'
+            rm -f "$KS" app/build/outputs/bundle/release/app-release.aab
+            echo "No upload key yet, so no Play bundle. The signing path was checked with a throwaway key and passed. Add SWIMMEET_UPLOAD_KEYSTORE_BASE64 and SWIMMEET_UPLOAD_KEYSTORE_PASSWORD (android/README.md, Google Play)." | tee ../build/play/note.txt
+            exit 0
+          fi
+          printf '%s' "$KEY_B64" | base64 -d > "$KS"
+          cd android
+          SWIMMEET_UPLOAD_STORE="$KS" SWIMMEET_UPLOAD_PASSWORD="$KEY_PW" ./gradlew --no-daemon :app:bundleRelease
+          AAB=app/build/outputs/bundle/release/app-release.aab
+          jarsigner -verify "$AAB" | grep -q 'jar verified'
+          CODE=$(grep -m1 -E '^\s*versionCode [0-9]' app/build.gradle | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          NAME=$(grep -m1 -E "^\s*versionName '" app/build.gradle | sed -E "s/.*'(.*)'.*/\1/")
+          cp "$AAB" "../build/play/swim-meet-studio-$NAME-$CODE.aab"
+          FP=$(keytool -list -v -keystore "$KS" -storepass:env KEY_PW -alias upload | grep 'SHA256:' | sed 's/.*SHA256: //')
+          rm -f "$KS"
+          echo "Signed with the upload key. Version $NAME (build $CODE). Upload key SHA-256: $FP" | tee ../build/play/note.txt
+          ls -la ../build/play
+
       - name: Serve this commit's swimmeet.studio
         run: nohup python3 -m http.server 8000 > /tmp/http.log 2>&1 &
 
@@ -80,6 +115,18 @@ jobs:
               const size = 60000, parts = Math.ceil(b64.length / size);
               for (let i = 0; i < parts; i++)
                 await make(`swim-android: apk ${i + 1}/${parts}`, `sha256 ${sha}`, `${buf.length} bytes, part ${i + 1} of ${parts}`, b64.slice(i * size, (i + 1) * size));
+            }
+            const note = 'build/play/note.txt';
+            const playNote = fs.existsSync(note) ? fs.readFileSync(note, 'utf8') : 'The Play step did not run.';
+            const aabs = fs.existsSync('build/play') ? fs.readdirSync('build/play').filter(f => f.endsWith('.aab')) : [];
+            if (!aabs.length) await make('swim-android: play bundle', 'Google Play bundle', playNote);
+            for (const f of aabs) {
+              const buf = fs.readFileSync(`build/play/${f}`), b64 = buf.toString('base64');
+              const sha = crypto.createHash('sha256').update(buf).digest('hex');
+              const size = 60000, parts = Math.ceil(b64.length / size);
+              await make('swim-android: play bundle', f, `${playNote}\n${buf.length} bytes, sha256 ${sha}, ${parts} part(s)`);
+              for (let i = 0; i < parts; i++)
+                await make(`swim-android: aab ${i + 1}/${parts}`, `sha256 ${sha}`, `${f}, part ${i + 1} of ${parts}`, b64.slice(i * size, (i + 1) * size));
             }
             const dir = 'build/emu';
             if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.jpg'))) {
