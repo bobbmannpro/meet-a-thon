@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-16: Sizing pass, phone and computer
+
+Checked every screen at phone size (360 wide) and computer size (1440 wide). Nothing scrolled sideways; these spots were cut off, wrapped badly or too small, and are fixed:
+
+- **Lane picker:** the 1 to 10 circles ran past the card edge on small phones; they now shrink to fit.
+- **Host home:** "Invite walkthrough" wrapped onto two lines; the saved meet name was cut off ("Winter Spl…") and now shows on up to two lines.
+- **Invites page:** "Invite email" / "Invite walkthrough" switch fits on one line; the step bars are easier to tap (taller tap area, same look).
+- **Setup:** By swimmer / By event / Relays tabs fit; the "Bring in a team's entries" box no longer squeezes its text into a narrow column; Open/Close and GIRL/BOY labels a little bigger.
+- **Coach invite page:** meet name on its own line, then day, events and pool, then the due date, instead of the date breaking mid-line; Submit button shows "Submit" big with the swimmer and entry count under it; Add a swimmer / From Team Manager fit; page width matches the rest of the app.
+- **Results:** "Meet's over, save to Past Meets" fits on one line.
+- **Parent page:** the live clock shrinks to fit narrow phones.
+- **Computer:** the top bar (logo, Switch, account) now lines up with the page instead of stretching to the window edges; the install bar matches.
+- Side branch only; not live.
+
 ## 2026-12-16: Install app button and fresh app icons
 
 - **Install app bar at the top** on first open (role picker, sign-in and the main app): the app icon, a navy "Install app" button and "Not now".
