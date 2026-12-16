@@ -5,7 +5,7 @@
 - **App links:** the sign-up note and the Profile page link to swimmeet.studio/privacy.html instead of Timeathon's.
 - **Inside the Android app only:** the host sign-up page shows no prices and no Subscribe buttons, and Profile shows no Manage subscription button; it asks for a host code instead. Google Play allows other ways to pay only through its own programs. The website in a browser is unchanged.
 - **Play build:** the Android workflow also builds the Google Play bundle (.aab), signed with the upload key from two repo secrets. Until they exist it checks the signing path with a throwaway key. New run-once workflow "Swim Meet Studio upload key (run once)" makes the key. Store icon and banner in `android/store/`.
-- Side branch only; not live.
+- Live on swimmeet.studio 2026-12-16.
 
 ## 2026-12-16 (evening): privacy and delete-your-account pages
 
