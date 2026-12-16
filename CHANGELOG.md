@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-16 (night): iPhone and iPad app (Swim Meet Studio)
+
+- **New iPhone/iPad app** in `ios/`: a native app that opens swimmeet.studio full screen, same bundle ID as Android (studio.swimmeet.app). Built on GitHub's Mac (`.github/workflows/ios-swimmeet.yml`), which also runs it on a virtual iPhone, so no Mac is needed.
+- **Opening meet files:** Swim Meet Studio shows up when you open or share a .zip, .hy3, .cl2, .sd3, .hyv or .ev3 file from the Files app, Mail or the Share sheet. The file goes to the same "Opened from your phone" card the Android app uses, so the website needed no change.
+- **Inside the iPhone app:** printouts open the iPhone print screen, saved files open the Share sheet and also land in Files › On My iPhone › Swim Meet Studio, a lane timer keeps the screen on, the lane STOP tap and other buzzes use iPhone haptics, the "Add to Home Screen" bar is hidden, and links to other sites open in an in-app Safari sheet. Host sign-up asks for a host code instead of showing prices, the same as Android.
+- **App Store upload:** a manual run of the workflow signs the build with Apple's cloud signing and sends it to App Store Connect (TestFlight), once the 4 Apple secrets are in this repo. Steps in `ios/README.md`.
+- Side branch only; not live.
+
 ## 2026-12-16 (evening): getting ready for Google Play
 
 - **Privacy page** at swimmeet.studio/privacy.html written for Swim Meet Studio (account, meets and swimmers, live meets, invites, files opened with the app, crash reports, kids' information, no ads or analytics). The sign-up note and the Profile page now link to it instead of Timeathon's.

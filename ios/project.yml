@@ -1,0 +1,33 @@
+# Swim Meet Studio for iPhone and iPad (2026-12-16). XcodeGen makes the Xcode
+# project from this file on GitHub's Mac (no Mac needed here): `xcodegen generate`.
+name: SwimMeetStudio
+options:
+  bundleIdPrefix: studio.swimmeet
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+targets:
+  SwimMeetStudio:
+    type: application
+    platform: iOS
+    sources:
+      - path: SwimMeetStudio
+    scheme: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: studio.swimmeet.app
+        PRODUCT_NAME: SwimMeetStudio
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: SwimMeetStudio/Info.plist
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
