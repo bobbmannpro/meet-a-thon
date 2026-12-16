@@ -6,6 +6,7 @@
 - Subscribe buttons stay off (BILLING_LIVE is still false), so nobody can be charged yet, and nobody was ever charged the old prices.
 - Still needed before the buttons go on: the matching $15 monthly and $100 yearly prices in Stripe and in the billing functions (Claude Apps/timeathon-billing, on Bobby's PC).
 - Not live: on branch claude/project-thread-7ax5o0, waiting on Bobby's yes.
+
 ## 2026-12-16 (night): Continue with Google and Continue with Apple
 
 - **Sign-in screen:** a white "Continue with Google" button and a black "Continue with Apple" button above the email form, on Sign in and Create account. One tap opens Google's or Apple's own window (a full-page redirect if the browser blocks the window).
