@@ -65,6 +65,8 @@ send "Meet Results-Test Meet-08Dec2025-001.zip" view application/zip
 wait_log "received Meet Results-Test Meet-08Dec2025-001.zip" 30 && pass "app reads the opened .zip" || fail "app reads the opened .zip"
 if wait_log "swimmeet-android: got 1 file(s), kind results: Meet Results-Test Meet-08Dec2025-001.zip" 150; then pass "page gets the .zip and sees results (cold start)"; else fail "page gets the .zip (cold start)"; fi
 sleep 4; shot 1-cold-start-zip
+note "  cold start log:"
+adb logcat -d -s Swimmeet:V SwimSender:V ActivityTaskManager:I | tr -d '\r' | grep -E "Swimmeet|SwimSender|swimmeet" | head -n 20 | sed 's/^/    /' >> "$SUM"
 
 # 3. App already open: a file picked from inside a zip, with no ending.
 adb logcat -c

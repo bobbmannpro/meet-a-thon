@@ -4097,9 +4097,12 @@ ${html}</body></html>`);
         return ["results", "entries", "events", "athletes"].find(k => ks.includes(k)) || null;
       }
       async function swimAppFilesFrom(list) {
-        const files = [], names = [], errors = [];
+        const files = [], names = [], errors = [], seen = new Set();
         for (const x of list || []) {
           let name = String((x && x.name) || "file").split(/[\\/]/).pop();
+          const key = `${name}|${x && x.b64 ? x.b64.length + ":" + x.b64.slice(0, 64) + x.b64.slice(-64) : ""}`;
+          if (seen.has(key)) continue;   // the same file handed over twice comes in once
+          seen.add(key);
           if (!x || x.error) { errors.push(`${name}: ${(x && x.error) || "couldn't read it"}`); continue; }
           const bin = atob(x.b64 || "");
           const bytes = new Uint8Array(bin.length);

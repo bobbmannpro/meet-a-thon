@@ -20,6 +20,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.os.Environment;
 import android.os.Message;
 import android.os.Parcelable;
@@ -66,6 +67,8 @@ public class MainActivity extends Activity {
     private String homeHost;
     private volatile String pageHost = "";
     private final List<JSONObject> pending = new ArrayList<>();
+    private String lastUris = "";
+    private long lastUrisAt;
     private ValueCallback<Uri[]> chooserCallback;
     private WebView printView;   // kept alive until the print job is handed over
 
@@ -91,7 +94,7 @@ public class MainActivity extends Activity {
 
         if (saved != null) web.restoreState(saved);
         if (saved == null || web.getUrl() == null) web.loadUrl(startUrl);
-        handleIntent(getIntent());
+        handleIntent(getIntent(), "start");
     }
 
     // Draw edge to edge, then pad the page so the status bar, navigation bar and
@@ -241,10 +244,10 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        handleIntent(intent);
+        handleIntent(intent, "new");
     }
 
-    private void handleIntent(Intent intent) {
+    private void handleIntent(Intent intent, String when) {
         if (intent == null || intent.getBooleanExtra(HANDLED, false)) return;
         String action = intent.getAction();
         final List<Uri> uris = new ArrayList<>();
@@ -261,6 +264,13 @@ public class MainActivity extends Activity {
         }
         intent.putExtra(HANDLED, true);
         if (uris.isEmpty()) return;
+        // The same file handed over twice in a row (a relaunch, a double tap) comes in once.
+        String key = uris.toString();
+        long now = SystemClock.elapsedRealtime();
+        Log.i(TAG, "intent " + action + " (" + when + "): " + uris.size() + " file(s)");
+        if (key.equals(lastUris) && now - lastUrisAt < 5000) { Log.i(TAG, "same file(s) again, skipped"); return; }
+        lastUris = key;
+        lastUrisAt = now;
         final String type = intent.getType();
         new Thread(() -> {
             List<JSONObject> got = new ArrayList<>();
