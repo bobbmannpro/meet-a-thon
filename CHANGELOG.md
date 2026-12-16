@@ -7,7 +7,7 @@
   - iPhone / iPad: the button opens three picture steps in place (Share, Add to Home Screen, Add); the same button closes them and nothing on the page moves.
   - Hidden once installed or opened from the home screen; "Not now" hides it for 14 days. Not shown on a coach's invite link page, or in browsers that can't install.
 - **App icons:** every icon was already the head-down stopwatch swimmer; the favicon, Apple touch icon, manifest and its icons now carry `?v=20261216` so phones and browsers fetch the new logo instead of an old saved copy. Manifest also lists the 180px icon and a scope.
-- Side branch only; not live.
+- Live on swimmeet.studio 2026-12-16 (his yes).
 
 ## 2026-12-15 (evening): team invites
 - Host page: a new Invite teams card with two buttons, Invite email and Invite walkthrough. Invite email shows everything on one page; Invite walkthrough goes one step at a time (pick teams, due date, send, who's turned in).
@@ -17,7 +17,7 @@
 - Turned-in entries go straight into the meet and the meet seeds itself again. The Who's turned in board shows each team as turned in, opened, not opened, or not in after the due date.
 - Remind sends a reminder email to each team that isn't in. Finalize locks the entries, seeds once more and opens the printouts. Reopen undoes the lock.
 - Needs one new database rule (swimInvites) before it can go live; the rule is written out separately.
-- Side branch only; not live.
+- Live on swimmeet.studio 2026-12-16 (his yes; invites need the swimInvites rule in Firebase).
 
 ## 2026-12-15 (after going live)
 - Tested the live version end to end on a practice meet: 10 heats with 6 lane phones and a parent, both results printouts, labels, and every import and export.
