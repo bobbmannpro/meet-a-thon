@@ -12,7 +12,7 @@ Checked every screen at phone size (360 wide) and computer size (1440 wide). Not
 - **Results:** "Meet's over, save to Past Meets" fits on one line.
 - **Parent page:** the live clock shrinks to fit narrow phones.
 - **Computer:** the top bar (logo, Switch, account) now lines up with the page instead of stretching to the window edges; the install bar matches.
-- Side branch only; not live.
+- Live on swimmeet.studio 2026-12-16 (his yes: "Put it live").
 
 ## 2026-12-16: Install app button and fresh app icons
 
