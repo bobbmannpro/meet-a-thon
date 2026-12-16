@@ -71,6 +71,7 @@ public class MainActivity extends Activity {
     private long lastUrisAt;
     private ValueCallback<Uri[]> chooserCallback;
     private WebView printView;   // kept alive until the print job is handed over
+    private StoreBilling store;   // Google Play subscriptions, made on first use
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -357,6 +358,11 @@ public class MainActivity extends Activity {
         if (web != null) web.saveState(out);
     }
 
+    private synchronized StoreBilling store() {
+        if (store == null) store = new StoreBilling(this, web);
+        return store;
+    }
+
     // ── What the page can ask for (window.SwimmeetAndroid) ──────────────────
     class Bridge {
         @JavascriptInterface
@@ -433,6 +439,19 @@ public class MainActivity extends Activity {
                 pv.loadDataWithBaseURL(startUrl, html, "text/html", "utf-8", null);
             });
         }
+
+        // Hosting subscriptions through Google Play. Answers come back as window.__storeEvent(...).
+        @JavascriptInterface
+        public void storeProducts(String idsJson) { if (trusted()) store().products(idsJson); }
+
+        @JavascriptInterface
+        public void storeBuy(String productId, String accountHash, String accountUuid) { if (trusted()) store().buy(productId, accountHash); }
+
+        @JavascriptInterface
+        public void storeRestore() { if (trusted()) store().restore(); }
+
+        @JavascriptInterface
+        public void storeManage(String productId) { if (trusted()) store().manage(productId); }
 
         // Lane timers: keep the screen on while timing.
         @JavascriptInterface
