@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-16 (evening): privacy and delete-your-account pages
+
+- **Privacy page** at swimmeet.studio/privacy.html, written for Swim Meet Studio (account, meets and swimmers, live meets, invites, files opened with the Android app, crash reports, kids' information, no ads or analytics).
+- **Delete your account page** at swimmeet.studio/delete-account.html: the in-app steps and how to ask by email (Google Play and Apple ask for a web page like this).
+- The app's own links still point to the Timeathon privacy page for now.
+
 ## 2026-12-16: Android app (Swim Meet Studio) and opening meet files from the phone
 
 - **New Android app** in `android/`: a plain Android app that opens swimmeet.studio full screen, with the stopwatch swimmer icon. Built on GitHub (`.github/workflows/android-swimmeet.yml`), which also tests it in an Android emulator.

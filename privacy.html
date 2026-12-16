@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swim Meet Studio Privacy</title>
+<link rel="icon" href="/icons/favicon-32.png?v=20261216" sizes="32x32">
+<style>
+  :root { --bg: #F5F8FB; --card: #FFFFFF; --ink: #0A1626; --muted: #45566A; --line: #D3DCE5; --navy: #0B3A6E; --pool: #0E6FB8; --red: #D7263D; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  .rope { height: 6px; background: repeating-linear-gradient(90deg, var(--red) 0 18px, #fff 18px 30px); border-bottom: 2px solid var(--navy); }
+  main { max-width: 720px; margin: 0 auto; padding: 28px 16px 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 19px; text-decoration: none; color: var(--ink); margin-bottom: 18px; }
+  .brand img { width: 40px; height: 40px; border-radius: 10px; }
+  h1 { font-size: 30px; font-weight: 900; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 28px 0 6px; padding-left: 10px; border-left: 4px solid var(--pool); }
+  p, li { color: var(--muted); }
+  a { color: var(--pool); font-weight: 700; }
+  .date { color: var(--muted); font-size: 15px; border-bottom: 1px solid var(--line); padding-bottom: 16px; }
+  .box { background: var(--card); border: 2px solid var(--line); border-radius: 14px; padding: 6px 18px 12px; margin: 18px 0; }
+  .box.go { border-color: var(--navy); }
+  ol li, ul li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="rope"></div>
+<main>
+<a class="brand" href="/"><img src="/icons/logo-128.png" alt="">Swim Meet Studio</a>
+<h1>Swim Meet Studio Privacy</h1>
+<p class="date">For the Swim Meet Studio website (swimmeet.studio) and the Swim Meet Studio Android app. Last updated December 16, 2026. Swim Meet Studio is run by BobbMann Productions LLC.</p>
+
+<h2>Your account</h2>
+<p>When you make an account we keep your first and last name, email address, date of birth, gender and the role you pick (host, lane timer or parent). Your password is handled by Google Firebase Authentication; Swim Meet Studio never sees it.</p>
+
+<h2>Meets you run</h2>
+<ul>
+  <li><strong>Meets, teams and swimmers.</strong> A host's saved meets, team list and swimmer list are kept with the host's account. Swimmers come from files the host brings in (Meet Manager, Team Manager and similar files) or types in: name, team, age or date of birth, gender, events, seed times and results.</li>
+  <li><strong>Live meets.</strong> When a host takes a meet live, its events, heats, swimmer names, teams and times are shared under that meet's code. Lane timers and parents who enter the code can see them while the meet runs.</li>
+  <li><strong>Team invites.</strong> A host can save a team coach's email address and send the coach a link. The coach's page shows that team's swimmers, and the entries the coach sends in go to the host's meet.</li>
+  <li><strong>Printouts and labels.</strong> Heat sheets, results and ribbon labels are made on your phone or computer from the meet's data.</li>
+</ul>
+
+<h2>Files you open with the Android app</h2>
+<p>When you open or share a meet file with the Android app, the app reads it on your phone and hands it to swimmeet.studio on the same phone. Nothing is sent anywhere unless you import it into a meet or your swimmer list. The app asks for no other permissions besides internet access and vibration.</p>
+
+<h2>When something breaks</h2>
+<p>If the app hits an error while you're signed in, it saves a short crash report so it can be fixed: the error message, which part of the screen broke, your browser or phone type and your account ID.</p>
+
+<h2>Kids' information</h2>
+<p>Swim meets are full of young swimmers, so meet files include children's names, ages or dates of birth and times. Bring in only swimmers for meets you are running. Accounts for children under 13 should be made and managed by a parent or guardian. Parents can ask for a child's information to be removed at any time (see below).</p>
+
+<h2>Where it is kept</h2>
+<p>Data is stored in Google Firebase (database and sign-in). Some settings, such as your role and your last meet, are also saved on your device.</p>
+
+<h2>How we protect it</h2>
+<ul>
+  <li>Everything travels over an encrypted (HTTPS) connection, and data is encrypted where Google stores it.</li>
+  <li>Database rules decide who can see and change what: only you can read and change your own account, and only a meet's host can run it.</li>
+</ul>
+
+<h2>What we don't do</h2>
+<p>Swim Meet Studio doesn't sell your data, doesn't share it with advertisers, doesn't show ads and doesn't use analytics or tracking tools.</p>
+
+<h2 id="delete">Copy or delete your data</h2>
+<ul>
+  <li><strong>Download your data:</strong> sign in, open your Profile and tap Download my data.</li>
+  <li><strong>Delete your account:</strong> sign in, open your Profile, and under Your data &amp; privacy tap Delete my account. This removes your profile, saved meets, teams and swimmer lists. Full steps, and how to ask by email: <a href="/delete-account.html">Delete your Swim Meet Studio account</a>.</li>
+  <li><strong>Live meets and invites</strong> are kept with the meet's code after an account is deleted, so the other people at that meet still have the results. Email us and we'll remove them.</li>
+</ul>
+<p>Questions, or something to remove by hand: email <a href="mailto:support@timeathon.com">support@timeathon.com</a> from the address on your account. We handle requests within 30 days.</p>
+</main>
+</body>
+</html>
