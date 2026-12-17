@@ -124,6 +124,14 @@ if signin_check "$PKG" test "$SITE"; then
     if wait_log "google: " 30; then pass "test: Continue with Google asks Android ($(adb logcat -d -s Swimmeet:V | tr -d '\r' | grep -m1 -o 'google: [a-z-]*'))"
     else fail "test: Continue with Google reached Android"; fi
     sleep 3; shot 5-google-no-account
+    if adb shell pidof "$PKG" >/dev/null 2>&1 && adb shell dumpsys activity activities | tr -d '\r' | grep -m1 "mResumedActivity\|topResumedActivity" | grep -q "$PKG"; then
+      pass "test: app is still on screen after Google answers"
+    else
+      fail "test: app is still on screen after Google answers"
+      note "  on top: $(adb shell dumpsys activity activities | tr -d '\r' | grep -m1 'topResumedActivity\|mResumedActivity')"
+      adb logcat -d -b crash | tr -d '\r' | tail -n 30 | sed 's/^/    crash: /' >> "$SUM"
+      adb logcat -d -s Swimmeet:V ActivityTaskManager:I | tr -d '\r' | tail -n 25 | sed 's/^/    /' >> "$SUM"
+    fi
   else fail "test: found the Continue with Google button"; fi
 fi
 # The real app on the live site: Apple's sign-in window opens over the app (needs swimmeet.studio's page with this change).
