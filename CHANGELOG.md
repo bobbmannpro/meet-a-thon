@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-17: Host / Coach is the paid role, on the branch only
+
+- **Role picker:** Host is now "Host / Coach" ("I'm running a meet or bringing a team") with a navy PAID tag; Lane timer and Parent have green FREE tags.
+- **Host / Coach sign-up page:** new heading "Run your meet or bring your team" and three picture rows (host meets, coach a team, heat sheets and results). The website keeps the $100 / $15 plans and promo code box.
+- **Inside the phone apps:** no website prices (Android and iPhone). With STORE_LIVE on, the store's own Subscribe buttons, Restore purchases and "Paid through Google Play / the App Store" show; the server checks each purchase (storeVerify). STORE_LIVE is off.
+- **Profile:** a subscription bought in a phone app shows with its renew date and a Manage button in that app.
+- **Coach entry links:** once paid hosting is on (BILLING_LIVE or STORE_LIVE), a coach must be signed in with a Host / Coach plan or code to enter swimmers; See plans takes them to sign-up and back to the link after. Off until then, so current links work as before.
+- **Fix:** entering a promo code no longer replaces a paid subscription's record.
+- Not live: on branch claude/project-thread-7ax5o0, waiting on Bobby's yes.
+
 ## 2026-12-16 (night): new hosting prices, on the branch only
 
 - **Host sign-up page:** $100 a year ("like $8.33 a month, saves $80") or $15 a month, in place of $99 and $12. The owner's new-subscriber list says "$100 yearly" or "$15 monthly".

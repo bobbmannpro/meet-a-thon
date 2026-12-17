@@ -3269,6 +3269,21 @@ ${head}${resultsReportHtml(meet, events, style)}</body></html>`);
         const [fileMsg, setFileMsg] = useState(null);
         const fileRef = useRef(null);
         const draftKey = "swim-invite-draft-" + id;
+        // 2026-12-17 Coaches need the Host / Coach plan (or a code) to enter swimmers, once paid hosting is on.
+        const [gate, setGate] = useState(COACH_PLAN_NEEDED ? "checking" : "open");
+        useEffect(() => {
+          if (!COACH_PLAN_NEEDED) return;
+          return firebase.auth().onAuthStateChanged(async u => {
+            if (!u || u.isAnonymous) { setGate("signin"); return; }
+            if (OWNER_UIDS.includes(u.uid) || TESTER_UIDS.includes(u.uid)) { setGate("open"); return; }
+            try { const v = (await rtdb.ref("hostAccess/" + u.uid).once("value")).val(); setGate(hostAccessLive(v) ? "open" : "plan"); }
+            catch (_) { setGate("plan"); }
+          });
+        }, []);
+        const goPlan = () => {
+          try { localStorage.setItem("swim-coach-return", location.href); localStorage.setItem("tm-role", "host"); } catch (_) {}
+          location.href = location.origin + location.pathname;
+        };
         const input = { width: "100%", background: "#FFFFFF", border: `2px solid ${TM.line}`, borderRadius: 12, padding: "10px 12px", color: TM.ink, fontSize: 16, boxSizing: "border-box", minHeight: 48 };
 
         useEffect(() => {
@@ -3309,7 +3324,19 @@ ${head}${resultsReportHtml(meet, events, style)}</body></html>`);
             </div>
           </div>
         );
-        if (inv === undefined) return shell(<div style={{ ...TM_CAPTION, textAlign: "center", marginTop: 40 }}>Opening your invite…</div>);
+        if (gate === "checking" || inv === undefined) return shell(<div style={{ ...TM_CAPTION, textAlign: "center", marginTop: 40 }}>Opening your invite…</div>);
+        if (gate !== "open" && inv) return shell(
+          <div style={{ ...PD_CARD, borderColor: TM.navy }}>
+            <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: 1.2, color: TM.swim }}>MEET ENTRIES</div>
+            <div style={{ fontWeight: 900, fontSize: 22, marginTop: 4 }}>{inv.meetName || "Swim meet"}</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 14 }}>
+              <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 10, background: TM.navy, color: "#FFFFFF", flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name="lock" size={22} /></span>
+              <span style={{ fontWeight: 800, fontSize: 17 }}>Coaches enter swimmers with a Host / Coach plan</span>
+            </div>
+            <div style={{ ...TM_CAPTION, marginTop: 8 }}>$100 a year or $15 a month, or a code from the meet host. Lane timers and parents are always free.</div>
+            <button onClick={goPlan} style={{ ...btnStyle(TM.navy), width: "100%", marginTop: 14 }}>See plans</button>
+            {gate === "signin" && <button onClick={goPlan} style={{ ...btnStyle(TM.ink, true), width: "100%", marginTop: 10 }}>I have a plan: sign in</button>}
+          </div>);
         if (inv === null) return shell(
           <div style={{ ...PD_CARD, borderColor: TM.live }}>
             <div style={{ fontWeight: 900, fontSize: 20 }}>This invite link doesn't work</div>
@@ -4396,6 +4423,26 @@ ${html}</body></html>`);
       const subLive = (v, k) => !!(v[k] && v[k][BILLING_APP] && v[k][BILLING_APP].until > Date.now());
       const hostAccessLive = v => !!v && (subLive(v, "stripe") || subLive(v, "store")
         || (v.via !== "stripe" && v.via !== "store" && (!v.until || v.until > Date.now())));
+      // 2026-12-17 Paying inside the phone apps (Google Play / App Store). The app gives the page
+      // storeProducts / storeBuy / storeRestore / storeManage and answers on window.__storeEvent
+      // (contract: store-billing/BRIDGE.md in the Timeathon repo). STORE_LIVE shows the store buttons.
+      const STORE_LIVE = false;
+      const STORE_IDS = { year: "swim.host.yearly", month: "swim.host.monthly" };
+      const IN_APP = !!(window.SwimmeetAndroid || window.SwimmeetIOS);
+      const storeShell = () => { const a = window.SwimmeetAndroid || window.SwimmeetIOS; return a && typeof a.storeBuy === "function" ? a : null; };
+      const storePlatform = () => (window.SwimmeetAndroid ? "android" : "ios");
+      const storeName = () => (window.SwimmeetAndroid ? "Google Play" : "the App Store");
+      // The purchase carries a key made from the account, so a subscription only unlocks the account that bought it.
+      async function storeAccountKeys(uid) {
+        const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(uid));
+        const hex = Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join("");
+        const h = hex.slice(0, 32).split("");
+        h[12] = "4"; h[16] = ((parseInt(h[16], 16) & 3) | 8).toString(16);
+        const u = h.join("");
+        return { hash: hex, uuid: `${u.slice(0, 8)}-${u.slice(8, 12)}-${u.slice(12, 16)}-${u.slice(16, 20)}-${u.slice(20)}` };
+      }
+      // Coaches who aren't hosting need the Host / Coach plan to enter swimmers. Only once paid hosting is on.
+      const COACH_PLAN_NEEDED = BILLING_LIVE || STORE_LIVE;
 
       
       
@@ -6394,6 +6441,59 @@ ${html}</body></html>`);
         }
         const subscribe = plan => goBilling("billingCheckout", { app: BILLING_APP, plan }, plan);
         const manageBilling = () => goBilling("billingPortal", { app: BILLING_APP }, "portal");
+        // Paying inside the phone app: the store sheet opens, then the server checks the purchase.
+        const [storeItems, setStoreItems] = useState({});      // productId -> { price, period }
+        const [storeBusy, setStoreBusy] = useState(null);      // plan key or "restore"
+        const [storeMsg, setStoreMsg] = useState(null);
+        useEffect(() => {
+          const S = storeShell();
+          if (!S || !STORE_LIVE) return;
+          window.__storeEvent = async ev => {
+            if (!ev) return;
+            if (ev.type === "products") { const m = {}; (ev.products || []).forEach(x => { m[x.id] = x; }); setStoreItems(m); return; }
+            if (ev.type === "cancel") { setStoreBusy(null); return; }
+            if (ev.type === "error") { setStoreBusy(null); setStoreMsg({ ok: false, text: `${storeName()} didn't finish. ${ev.message || "Try again."}` }); return; }
+            if (ev.type !== "purchase" && ev.type !== "restored") return;
+            const mine = Object.values(STORE_IDS);
+            const all = (ev.purchases || []).filter(x => mine.includes(x.productId));
+            const list = all.filter(x => !x.pending);
+            if (!list.length) {
+              setStoreBusy(null);
+              setStoreMsg(all.length ? { ok: true, text: "Your payment is pending. Hosting switches on when the store finishes it." }
+                : ev.type === "restored" ? { ok: false, text: `No hosting subscription found on this ${storeName()} account.` } : null);
+              return;
+            }
+            setStoreMsg({ ok: true, text: "Checking your subscription…" });
+            let ok = false, why = "";
+            for (const x of list) {
+              try { const r = await billingCall("storeVerify", { platform: storePlatform(), productId: x.productId, token: x.token || null, jws: x.jws || null }); if (r && r.access) ok = true; }
+              catch (e) { why = (e && e.message) || ""; }
+            }
+            setStoreBusy(null);
+            setStoreMsg(ok ? { ok: true, text: "You're in. Hosting is on." } : { ok: false, text: why || "Couldn't check the subscription. Try Restore purchases." });
+          };
+          try { S.storeProducts(JSON.stringify(Object.values(STORE_IDS))); } catch (_) {}
+          return () => { window.__storeEvent = null; };
+        }, []);
+        async function storeBuy(plan) {
+          const S = storeShell();
+          if (!S || !currentUser || currentUser.isAnonymous) return;
+          setStoreBusy(plan); setStoreMsg(null);
+          try { const k = await storeAccountKeys(currentUser.uid); S.storeBuy(STORE_IDS[plan], k.hash, k.uuid); }
+          catch (_) { setStoreBusy(null); setStoreMsg({ ok: false, text: "Couldn't open the store. Try again." }); }
+        }
+        function storeRestore() {
+          const S = storeShell();
+          if (!S) return;
+          setStoreBusy("restore"); setStoreMsg(null);
+          try { S.storeRestore(); } catch (_) { setStoreBusy(null); }
+        }
+        // Back from a coach entry link that needed a plan: once hosting is on, go back to the link.
+        useEffect(() => {
+          if (!hostAccess) return;
+          let back = null; try { back = localStorage.getItem("swim-coach-return"); localStorage.removeItem("swim-coach-return"); } catch (_) {}
+          if (back && back.startsWith(location.origin + "/")) location.href = back;
+        }, [!!hostAccess]);
         
         const [pendingList, setPendingList] = useState({});
         useEffect(() => {
@@ -6415,7 +6515,7 @@ ${html}</body></html>`);
             const pc = (await rtdb.ref("promoCodes/" + code).once("value")).val();
             if (!pc) throw new Error("no code");
             const until = pc.days > 0 ? Date.now() + pc.days * 86400000 : null;
-            await rtdb.ref("hostAccess/" + currentUser.uid).set({ via: "promo", code, at: Date.now(), email: currentUser.email || "", ...(until ? { until } : {}) });
+            await rtdb.ref("hostAccess/" + currentUser.uid).update({ via: "promo", code, at: Date.now(), email: currentUser.email || "", until: until || null });
             rtdb.ref("promoCodes/" + code + "/redeemed/" + currentUser.uid).set({ email: currentUser.email || "", at: Date.now(), ...(until ? { until } : {}) }).catch(() => {});
             setPromoMsg({ ok: true, text: until ? `You're in until ${new Date(until).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })} — welcome, host!` : "You're in — welcome, host!" });
           } catch (e) {
@@ -6451,7 +6551,7 @@ ${html}</body></html>`);
               const pc = (await rtdb.ref("promoCodes/" + c).once("value")).val();
               if (!pc) throw new Error("no code");
               const until = pc.days > 0 ? Date.now() + pc.days * 86400000 : null;
-              await rtdb.ref("hostAccess/" + currentUser.uid).set({ via: "promo", code: c, at: Date.now(), email: currentUser.email || "", ...(until ? { until } : {}) });
+              await rtdb.ref("hostAccess/" + currentUser.uid).update({ via: "promo", code: c, at: Date.now(), email: currentUser.email || "", until: until || null });
               rtdb.ref("promoCodes/" + c + "/redeemed/" + currentUser.uid).set({ email: currentUser.email || "", at: Date.now(), ...(until ? { until } : {}) }).catch(() => {});
               setPromoMsg({ ok: true, text: "You're in — welcome, host!" });
             } catch (e) { setPromoMsg({ ok: false, text: "Your invite code didn't work — ask whoever sent it for a new link." }); }
@@ -6867,7 +6967,7 @@ ${html}</body></html>`);
         // ── Role picker: the logo, then three big cards; the whole card is the target ──
         if (rolePickerOpen || !effectiveRole) {
           const lanes = [
-            ["host",      TM.navy, "race", "Host",       "I'm running the meet"],
+            ["host",      TM.navy, "race", "Host / Coach", "I'm running a meet or bringing a team"],
             ["timer",     TM.swim, "lane", "Lane timer", "I'm timing a lane"],
             ["spectator", TM.run,  "eye",  "Parent",     "I'm watching: live heats and times"],
           ];
@@ -6894,7 +6994,12 @@ ${html}</body></html>`);
                       <span aria-hidden="true" style={{ width: 64, height: 64, borderRadius: 16, background: color, color: "#FFFFFF", flex: "none",
                                                         display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name={icon} size={36} width={2.4} /></span>
                       <span style={{ flex: 1, minWidth: 0 }}>
-                        <span style={{ display: "block", fontWeight: 900, fontSize: 24, lineHeight: 1 }}>{title}</span>
+                        <span style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <span style={{ fontWeight: 900, fontSize: 24, lineHeight: 1 }}>{title}</span>
+                          {role === "host"
+                            ? <span style={{ fontSize: 12, fontWeight: 800, color: "#FFFFFF", background: TM.navy, borderRadius: 999, padding: "3px 8px" }}>PAID</span>
+                            : <span style={{ fontSize: 12, fontWeight: 800, color: "#04613F", border: "2px solid #04613F", borderRadius: 999, padding: "1px 7px" }}>FREE</span>}
+                        </span>
                         <span style={{ display: "block", fontWeight: 700, fontSize: 15, marginTop: 6, color: PD.sub }}>{sub}</span>
                       </span>
                       <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: "50%", background: mine ? color : TM.bgAlt, color: mine ? "#FFFFFF" : color, flex: "none",
@@ -6983,7 +7088,7 @@ ${html}</body></html>`);
         if (needsLogin) {
           const roleColour = isHost ? TM.navy : effectiveRole === "timer" ? TM.swim : TM.run;
           const roleIcon = isHost ? "race" : effectiveRole === "timer" ? "lane" : "eye";
-          const roleName = isHost ? "Host" : effectiveRole === "timer" ? "Lane timer" : "Parent";
+          const roleName = isHost ? "Host / Coach" : effectiveRole === "timer" ? "Lane timer" : "Parent";
           const submit = () => (authMode === "login" ? authSignIn() : authSignUp());
           const field = (id, label, input) => (
             <div>
@@ -7086,15 +7191,38 @@ ${html}</body></html>`);
               <div style={{ background: TM.swim, color: "#FFFFFF", padding: "24px 20px 28px" }}>
                 <button onClick={() => { setChosenRole(null); setRolePickerOpen(true); try { localStorage.removeItem("tm-role"); } catch (_) {} }}
                   style={{ ...btnStyle("#FFFFFF", true), color: "#FFFFFF", borderColor: "#FFFFFF", minHeight: 44 }}>← Change role</button>
-                <div style={{ fontSize: 14, fontWeight: 800, letterSpacing: 1.4, marginTop: 18 }}>HOST</div>
-                <h1 style={{ ...TM_DISPLAY, color: "#FFFFFF", marginTop: 4 }}>Run your swim meet</h1>
+                <div style={{ fontSize: 14, fontWeight: 800, letterSpacing: 1.4, marginTop: 18 }}>HOST / COACH</div>
+                <h1 style={{ ...TM_DISPLAY, color: "#FFFFFF", marginTop: 4 }}>Run your meet or bring your team</h1>
               </div>
               <div style={{ maxWidth: 560, margin: "0 auto", padding: "20px 16px 60px" }}>
-                <div style={{ fontSize: 17, lineHeight: 1.5 }}>
-                  Lane timers on phones, heats and lanes, live results for parents, team scores and ribbons.</div>
-                {/* Inside the Android app (Google Play): no prices or sign-up links, because Play
-                    only allows other ways to pay through its own programs. Codes still work. */}
-                {!window.SwimmeetAndroid && <>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {[[TM.navy, "race", "Host meets: heats, lanes, live results"], [TM.swim, "people", "Coach a team: enter swimmers in meets"], ["#B44A00", "trophy", "Heat sheets, results, team scores"]].map(([c, ic, t]) => (
+                    <div key={ic} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 16, fontWeight: 700 }}>
+                      <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: 9, background: c, color: "#FFFFFF", flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name={ic} size={20} /></span>{t}</div>
+                  ))}
+                </div>
+                {/* Inside the phone apps: no website prices or links (the stores only allow their own
+                    payments). With STORE_LIVE the store's own Subscribe buttons show instead. Codes still work. */}
+                {IN_APP && STORE_LIVE && storeShell() && <>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 18 }}>
+                  {HOST_PLANS.map((pl, pi) => {
+                    const it = storeItems[STORE_IDS[pl.key]];
+                    return (
+                    <div key={pl.key} style={{ ...rowStyle(pi === 0 ? TM.swim : TM.ink), flex: "1 1 220px", display: "flex", flexDirection: "column" }}>
+                      <div><span style={{ fontSize: 34, fontWeight: 900 }}>{(it && it.price) || pl.price}</span> <span style={{ fontSize: 17, fontWeight: 800 }}>{pl.per}</span></div>
+                      <div style={{ ...TM_CAPTION, marginTop: 2 }}>{pl.note}</div>
+                      <button onClick={() => storeBuy(pl.key)} disabled={!!storeBusy}
+                        style={{ ...btnStyle(pi === 0 ? TM.swim : TM.ink), marginTop: 12, opacity: storeBusy ? 0.6 : 1 }}>
+                        {storeBusy === pl.key ? "Opening…" : `Subscribe ${pl.key === "year" ? "yearly" : "monthly"} →`}</button>
+                    </div>);
+                  })}
+                </div>
+                <div style={{ ...TM_CAPTION, marginTop: 8 }}>Paid through {storeName()}. Cancel there any time. Lane timers and parents are always free.</div>
+                <button onClick={storeRestore} disabled={!!storeBusy} style={{ ...btnStyle(TM.ink, true), marginTop: 10, minHeight: 44 }}>{storeBusy === "restore" ? "Checking…" : "Restore purchases"}</button>
+                <div style={{ fontSize: 15, fontWeight: 700, marginTop: 10 }}>Already subscribed on swimmeet.studio? Sign in here with the same account.</div>
+                {storeMsg && storeMsg.text && <div role="alert" style={{ fontSize: 15, fontWeight: 700, color: storeMsg.ok ? TM.run : TM.live, marginTop: 10 }}>{storeMsg.text}</div>}
+                </>}
+                {!IN_APP && <>
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 18 }}>
                   {HOST_PLANS.map((pl, pi) => (
                     <div key={pl.key} style={{ ...rowStyle(pi === 0 ? TM.swim : TM.ink), flex: "1 1 220px", display: "flex", flexDirection: "column" }}>
@@ -7110,7 +7238,7 @@ ${html}</body></html>`);
                 {billErr && <div role="alert" style={{ fontSize: 15, fontWeight: 700, color: TM.live, marginTop: 10 }}>{billErr}</div>}
                 {!BILLING_LIVE && <div style={{ fontSize: 15, fontWeight: 700, marginTop: 10 }}>Online sign-up opens soon. Have a promo code? Enter it below.</div>}
                 </>}
-                {window.SwimmeetAndroid && <div style={{ fontSize: 15, fontWeight: 700, marginTop: 14 }}>Have a host code? Enter it below. Lane timers and parents are always free.</div>}
+                {IN_APP && !(STORE_LIVE && storeShell()) && <div style={{ fontSize: 15, fontWeight: 700, marginTop: 14 }}>Have a host code? Enter it below. Lane timers and parents are always free.</div>}
                 {subPending && <div style={{ fontSize: 15, fontWeight: 700, color: TM.run, marginTop: 10 }}>✓ Thanks for subscribing! Switching your hosting on — this page unlocks by itself in a few seconds.</div>}
                 <div style={{ marginTop: 22 }}>
                   <label htmlFor="promo" style={TM_LABEL}>Promo code</label>
@@ -7326,11 +7454,20 @@ ${html}</body></html>`);
                     <span aria-hidden="true" style={{ display: "inline-flex", transform: "scaleX(-1)" }}><PdIcon name="arrow" size={20} width={2.8} /></span> Sign out
                   </button>
 
-                  {hostAccess && hostAccess.stripe && hostAccess.stripe[BILLING_APP] ? (
+                  {hostAccess && hostAccess.store && hostAccess.store[BILLING_APP] && !(hostAccess.stripe && hostAccess.stripe[BILLING_APP]) ? (
+                    <div style={{ ...rowStyle(TM.swim), marginTop: 20, fontSize: 15 }}>
+                      <strong>Hosting subscription</strong>{hostAccess.store[BILLING_APP].plan === "year" ? " · yearly" : hostAccess.store[BILLING_APP].plan === "month" ? " · monthly" : ""}
+                      {" through "}{hostAccess.store[BILLING_APP].platform === "android" ? "Google Play" : "the App Store"}
+                      {" — "}{hostAccess.store[BILLING_APP].cancels ? "ends" : "renews"} around {new Date(hostAccess.store[BILLING_APP].until - 3 * 86400000).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}.
+                      {storeShell() && storePlatform() === hostAccess.store[BILLING_APP].platform
+                        ? <button onClick={() => { try { storeShell().storeManage(hostAccess.store[BILLING_APP].productId || ""); } catch (_) {} }} style={{ ...btnStyle(TM.ink, true), display: "block", marginTop: 10, minHeight: 44 }}>Manage subscription</button>
+                        : <div style={{ ...TM_CAPTION, marginTop: 6 }}>Change or cancel it in {hostAccess.store[BILLING_APP].platform === "android" ? "Google Play" : "the App Store"} on your phone.</div>}
+                    </div>
+                  ) : hostAccess && hostAccess.stripe && hostAccess.stripe[BILLING_APP] ? (
                     <div style={{ ...rowStyle(TM.swim), marginTop: 20, fontSize: 15 }}>
                       <strong>Hosting subscription</strong>{hostAccess.stripe[BILLING_APP].plan === "year" ? " · yearly" : hostAccess.stripe[BILLING_APP].plan === "month" ? " · monthly" : ""}
                       {" — "}{hostAccess.stripe[BILLING_APP].cancels ? "ends" : "renews"} around {new Date(hostAccess.stripe[BILLING_APP].until - 3 * 86400000).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}.
-                      {!window.SwimmeetAndroid && <button onClick={manageBilling} disabled={!!billBusy} style={{ ...btnStyle(TM.ink, true), display: "block", marginTop: 10, minHeight: 44 }}>
+                      {!IN_APP && <button onClick={manageBilling} disabled={!!billBusy} style={{ ...btnStyle(TM.ink, true), display: "block", marginTop: 10, minHeight: 44 }}>
                         {billBusy === "portal" ? "Opening…" : "Manage subscription — card, receipts, cancel"}</button>}
                       {billErr && <div role="alert" style={{ fontWeight: 700, color: TM.live, marginTop: 8 }}>{billErr}</div>}
                     </div>
