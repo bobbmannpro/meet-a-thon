@@ -98,7 +98,8 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private LinearLayout authSheet;   // Apple's sign-in window, over the app
     private WebView authView;
-    private boolean googleBusy;
+    private int googleRequest;                       // the newest Google request; older answers are dropped
+    private CancellationSignal googleCancel;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -154,6 +155,10 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);   // start tone and loading video
         s.setSupportMultipleWindows(true);
+        // Firebase's sign-in helper runs in a frame from timeathon.firebaseapp.com inside the page;
+        // it needs its cookies to hand the Apple sign-in result back to the page.
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
         s.setJavaScriptCanOpenWindowsAutomatically(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
@@ -349,15 +354,20 @@ public class MainActivity extends Activity {
 
     // ── Continue with Google: Android's account picker, ID token to the page ─
     private void startGoogleSignIn() {
-        if (googleBusy) return;
-        googleBusy = true;
+        // A second tap while Android is still working on the first: drop the first and start again,
+        // so the page always gets an answer (before 1.3 the second tap was ignored and the page waited).
+        if (googleCancel != null) { Log.i(TAG, "google: starting again"); googleCancel.cancel(); }
+        final int id = ++googleRequest;
+        final CancellationSignal cancel = new CancellationSignal();
+        googleCancel = cancel;
         GetSignInWithGoogleOption option = new GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID).build();
         GetCredentialRequest req = new GetCredentialRequest.Builder().addCredentialOption(option).build();
-        CredentialManager.create(this).getCredentialAsync(this, req, new CancellationSignal(), getMainExecutor(),
+        CredentialManager.create(this).getCredentialAsync(this, req, cancel, getMainExecutor(),
                 new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
                     @Override
                     public void onResult(GetCredentialResponse r) {
-                        googleBusy = false;
+                        if (id != googleRequest) return;
+                        googleCancel = null;
                         Credential c = r.getCredential();
                         if (c instanceof CustomCredential
                                 && GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(c.getType())) {
@@ -377,7 +387,8 @@ public class MainActivity extends Activity {
 
                     @Override
                     public void onError(GetCredentialException e) {
-                        googleBusy = false;
+                        if (id != googleRequest) { Log.i(TAG, "google: earlier request ended (" + e.getType() + ")"); return; }
+                        googleCancel = null;
                         String msg = String.valueOf(e.getMessage());
                         String code;
                         if (e instanceof GetCredentialCancellationException) code = "cancelled";

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-17: app sign-in never sits silent (app 1.3)
+
+- **Reported:** in the Android app, tapping a sign-in option did nothing.
+- **Google in the app:** a second tap while Android was still working on the first was ignored, so the page waited forever on "Please wait…". Now the app drops the first request and starts again, and the page stops waiting after two minutes with a message. If Google's window closes without signing in, the page now says so instead of going quiet.
+- **Apple in the app:** if Apple's window closes without finishing (not by the Cancel bar), the page says "Apple sign-in didn't finish" instead of going quiet. The app now lets Firebase's sign-in helper keep its cookies, which it needs to hand the result back.
+- **Android app version 1.3 (versionCode 5).**
+
 ## 2026-12-17: password autofill
 
 - **Sign-in boxes:** the email box is labeled as the username and the password box as the current or new password, so Google Password Manager and iCloud Keychain offer to fill and save logins. After a good email sign-in or new account, the browser is told directly, so Chrome offers to save it.

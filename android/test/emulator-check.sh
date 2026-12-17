@@ -149,6 +149,15 @@ if signin_check "$PKG" test "$SITE"; then
       adb logcat -d -b crash | tr -d '\r' | tail -n 30 | sed 's/^/    crash: /' >> "$SUM"
       adb logcat -d -s Swimmeet:V ActivityTaskManager:I | tr -d '\r' | tail -n 25 | sed 's/^/    /' >> "$SUM"
     fi
+    # Two quick taps used to leave the page stuck on "Please wait…" (Dec 17). Both must get an answer.
+    adb logcat -c
+    tap_text "Continue with Google"; sleep 1; tap_text "Continue with Google"; tap_text "Please wait"
+    sleep 15
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+    if adb exec-out cat /sdcard/ui.xml | grep -q "Please wait"; then
+      fail "test: page is not stuck on Please wait after two quick Google taps"; shot 5b-google-stuck
+      adb logcat -d -s Swimmeet:V SwimmeetWeb:V | tr -d '\r' | tail -n 15 | sed 's/^/    /' >> "$SUM"
+    else pass "test: page is not stuck on Please wait after two quick Google taps"; shot 5b-google-two-taps; fi
   else fail "test: found the Continue with Google button"; fi
 fi
 # The real app on the live site: Apple's sign-in window opens over the app (needs swimmeet.studio's page with this change).
