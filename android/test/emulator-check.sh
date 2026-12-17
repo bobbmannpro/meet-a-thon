@@ -97,6 +97,13 @@ for n in re.finditer(r'<node [^>]*>', x):
   [ -n "$b" ] && adb shell input tap $b && return 0
   return 1
 }
+tap_wait() {   # tap_text, retrying for up to $2 seconds while the page draws
+  local t=0
+  while [ "$t" -lt "${2:-20}" ]; do tap_text "$1" && return 0; sleep 3; t=$((t + 3)); done
+  note "  could not find \"$1\" on screen; texts seen:"
+  adb exec-out cat /sdcard/ui.xml | grep -o '\(text\|content-desc\)="[^"]\+"' | head -n 25 | sed 's/^/    /' >> "$SUM"
+  return 1
+}
 signin_check() {   # package, label, start_url ("" = the live site)
   adb shell am force-stop "$1"
   adb shell pm clear "$1" >/dev/null 2>&1
@@ -105,13 +112,15 @@ signin_check() {   # package, label, start_url ("" = the live site)
   else adb shell am start -n "$1/studio.swimmeet.app.MainActivity" >/dev/null; fi
   if ! wait_log "swimmeet-android: Google and Apple sign-in on" 120; then
     note "SKIP  $2: the page it loads doesn't offer Google/Apple in the app yet"; return 1; fi
-  pass "$2: page shows Continue with Google and Continue with Apple"
-  sleep 4; shot "4-signin-$2"
+  pass "$2: page turns on Google and Apple sign-in in the app"
+  # A fresh install starts on "What are you here to do?": pick Lane timer (free), which then asks to sign in.
+  sleep 4; tap_wait "Lane timer" 12 && sleep 3
+  shot "4-signin-$2"
   return 0
 }
 if signin_check "$PKG" test "$SITE"; then
   # No Google account on the emulator: Android's picker answers "no account" and the page says so.
-  if tap_text "Continue with Google"; then
+  if tap_wait "Continue with Google" 20; then
     if wait_log "google: " 30; then pass "test: Continue with Google asks Android ($(adb logcat -d -s Swimmeet:V | tr -d '\r' | grep -m1 -o 'google: [a-z-]*'))"
     else fail "test: Continue with Google reached Android"; fi
     sleep 3; shot 5-google-no-account
@@ -119,7 +128,7 @@ if signin_check "$PKG" test "$SITE"; then
 fi
 # The real app on the live site: Apple's sign-in window opens over the app (needs swimmeet.studio's page with this change).
 if signin_check studio.swimmeet.app live ""; then
-  if tap_text "Continue with Apple"; then
+  if tap_wait "Continue with Apple" 20; then
     if wait_log "sign-in window opened" 40; then pass "live: Continue with Apple opens the sign-in window"; sleep 8; shot 6-apple-window
       adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK
       if wait_log "sign-in window closed" 15; then pass "live: Back closes the sign-in window"; else fail "live: Back closes the sign-in window"; fi
