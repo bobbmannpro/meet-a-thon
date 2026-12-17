@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-17: The Parent role is now called Spectator
+
+- Role picker, sign-in screen, Admin page and the "how to join" text say Spectator instead of Parent. Same role underneath, so existing accounts keep working.
+
 ## 2026-12-17: Continue with Google and Apple inside the Android app
 
 - **Android app (version 1.1, versionCode 3):** the sign-in screen now shows Continue with Google and Continue with Apple inside the app too. Google opens the phone's own account picker (no typing a password); Apple opens Apple's sign-in over the app with a Cancel bar.

@@ -714,7 +714,7 @@
             </div>
             {onCode && (
               <div style={{ marginTop: 22 }}>
-                <label htmlFor={nameId + "-code"} style={TM_LABEL}>Meet code — what parents and lane timers type</label>
+                <label htmlFor={nameId + "-code"} style={TM_LABEL}>Meet code — what spectators and lane timers type</label>
                 <div style={{ display: "flex", gap: 8 }}>
                   <input id={nameId + "-code"} value={code || ""} disabled={codeLocked} autoCapitalize="characters" autoComplete="off"
                     onChange={e => onCode(normCode(e.target.value).slice(0, CODE_MAX))} placeholder="Type code"
@@ -726,7 +726,7 @@
                 </div>
                 <div role="status" style={{ fontSize: 15, fontWeight: 700, marginTop: 8,
                   color: codeStatus === "taken" || codeStatus === "invalid" ? TM.live : codeStatus === "free" ? TM.run : TM.inkMuted }}>
-                  {codeLocked ? (onChangeLocked ? "In use. You can still change it — the old code and links forward to the new one." : "Locked — lane timers and parents already have this code.")
+                  {codeLocked ? (onChangeLocked ? "In use. You can still change it — the old code and links forward to the new one." : "Locked — lane timers and spectators already have this code.")
                     : codeStatus === "taken" ? "✕ Someone else is using that code. Try another."
                     : codeStatus === "invalid" ? "✕ " + (codeProblem(code) || "")
                     : codeStatus === "free" ? "✓ Available"
@@ -3333,7 +3333,7 @@ ${head}${resultsReportHtml(meet, events, style)}</body></html>`);
               <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 10, background: TM.navy, color: "#FFFFFF", flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name="lock" size={22} /></span>
               <span style={{ fontWeight: 800, fontSize: 17 }}>Coaches enter swimmers with a Host / Coach plan</span>
             </div>
-            <div style={{ ...TM_CAPTION, marginTop: 8 }}>$100 a year or $15 a month, or a code from the meet host. Lane timers and parents are always free.</div>
+            <div style={{ ...TM_CAPTION, marginTop: 8 }}>$100 a year or $15 a month, or a code from the meet host. Lane timers and spectators are always free.</div>
             <button onClick={goPlan} style={{ ...btnStyle(TM.navy), width: "100%", marginTop: 14 }}>See plans</button>
             {gate === "signin" && <button onClick={goPlan} style={{ ...btnStyle(TM.ink, true), width: "100%", marginTop: 10 }}>I have a plan: sign in</button>}
           </div>);
@@ -4157,7 +4157,7 @@ ${html}</body></html>`);
         else if (!got.kind) text = `Swim Meet Studio can't read ${names}. Meet Manager and Team Manager files work (.zip, .hy3, .cl2, .hyv).`;
         else if (where === "signin") text = `${names} is ready. Sign in and it opens.`;
         else if (where === "picker") text = got.kind === "results"
-          ? `${names} is ready. Pick Host to bring the times in, or Parent to print ribbon labels.`
+          ? `${names} is ready. Pick Host to bring the times in, or Spectator to print ribbon labels.`
           : `${names} is ready. Pick Host to bring it in.`;
         else if (role === "timer" || (role === "spectator" && got.kind !== "results")) {
           text = `${names} is ${got.kind === "results" ? "a results" : `an ${SWIM_FILE_KINDS[got.kind].toLowerCase()}`} file. Open Swim Meet Studio as Host to bring it in.`;
@@ -7239,7 +7239,7 @@ ${html}</body></html>`);
           const lanes = [
             ["host",      TM.navy, "race", "Host / Coach", "I'm running a meet or bringing a team"],
             ["timer",     TM.swim, "lane", "Lane timer", "I'm timing a lane"],
-            ["spectator", TM.run,  "eye",  "Parent",     "I'm watching: live heats and times"],
+            ["spectator", TM.run,  "eye",  "Spectator",     "I'm watching: live heats and times"],
           ];
           return (
             <div style={{ minHeight: "100vh", background: TM.bg, color: TM.ink, display: "flex", flexDirection: "column", maxWidth: 520, margin: "0 auto", width: "100%" }}>
@@ -7358,7 +7358,7 @@ ${html}</body></html>`);
         if (needsLogin) {
           const roleColour = isHost ? TM.navy : effectiveRole === "timer" ? TM.swim : TM.run;
           const roleIcon = isHost ? "race" : effectiveRole === "timer" ? "lane" : "eye";
-          const roleName = isHost ? "Host / Coach" : effectiveRole === "timer" ? "Lane timer" : "Parent";
+          const roleName = isHost ? "Host / Coach" : effectiveRole === "timer" ? "Lane timer" : "Spectator";
           const submit = () => (authMode === "login" ? authSignIn() : authSignUp());
           const field = (id, label, input) => (
             <div>
@@ -7487,7 +7487,7 @@ ${html}</body></html>`);
                     </div>);
                   })}
                 </div>
-                <div style={{ ...TM_CAPTION, marginTop: 8 }}>Paid through {storeName()}. Cancel there any time. Lane timers and parents are always free.</div>
+                <div style={{ ...TM_CAPTION, marginTop: 8 }}>Paid through {storeName()}. Cancel there any time. Lane timers and spectators are always free.</div>
                 <button onClick={storeRestore} disabled={!!storeBusy} style={{ ...btnStyle(TM.ink, true), marginTop: 10, minHeight: 44 }}>{storeBusy === "restore" ? "Checking…" : "Restore purchases"}</button>
                 <div style={{ fontSize: 15, fontWeight: 700, marginTop: 10 }}>Already subscribed on swimmeet.studio? Sign in here with the same account.</div>
                 {storeMsg && storeMsg.text && <div role="alert" style={{ fontSize: 15, fontWeight: 700, color: storeMsg.ok ? TM.run : TM.live, marginTop: 10 }}>{storeMsg.text}</div>}
@@ -7504,11 +7504,11 @@ ${html}</body></html>`);
                     </div>
                   ))}
                 </div>
-                <div style={{ ...TM_CAPTION, marginTop: 8 }}>Cancel any time. Lane timers and parents are always free.</div>
+                <div style={{ ...TM_CAPTION, marginTop: 8 }}>Cancel any time. Lane timers and spectators are always free.</div>
                 {billErr && <div role="alert" style={{ fontSize: 15, fontWeight: 700, color: TM.live, marginTop: 10 }}>{billErr}</div>}
                 {!BILLING_LIVE && <div style={{ fontSize: 15, fontWeight: 700, marginTop: 10 }}>Online sign-up opens soon. Have a promo code? Enter it below.</div>}
                 </>}
-                {IN_APP && !(STORE_LIVE && storeShell()) && <div style={{ fontSize: 15, fontWeight: 700, marginTop: 14 }}>Have a host code? Enter it below. Lane timers and parents are always free.</div>}
+                {IN_APP && !(STORE_LIVE && storeShell()) && <div style={{ fontSize: 15, fontWeight: 700, marginTop: 14 }}>Have a host code? Enter it below. Lane timers and spectators are always free.</div>}
                 {subPending && <div style={{ fontSize: 15, fontWeight: 700, color: TM.run, marginTop: 10 }}>✓ Thanks for subscribing! Switching your hosting on — this page unlocks by itself in a few seconds.</div>}
                 <div style={{ marginTop: 22 }}>
                   <label htmlFor="promo" style={TM_LABEL}>Promo code</label>
@@ -7611,7 +7611,7 @@ ${html}</body></html>`);
               {view === "admin" && isOwner && (
                 <AdminPage app="swim" appName="Swim Meet Studio" otherName="Timeathon" currentUser={currentUser}
                   theme={{ accent: TM.swim, dark: TM.navy, ink: TM.ink, muted: TM.inkMuted, line: TM.line, ok: TM.run, warn: TM.warn, danger: TM.live }}
-                  roles={[["host", "Host / Coach", TM.navy, "Host / Coach also needs a plan or free hosting (Free hosts tab) to run meets."], ["timer", "Lane timer", TM.swim], ["spectator", "Parent", TM.run]]}
+                  roles={[["host", "Host / Coach", TM.navy, "Host / Coach also needs a plan or free hosting (Free hosts tab) to run meets."], ["timer", "Lane timer", TM.swim], ["spectator", "Spectator", TM.run]]}
                   codesPanel={
                     <div style={{ ...PD_CARD, borderColor: TM.swim, marginBottom: 14 }}>
                       <div style={{ fontSize: 14, fontWeight: 800, letterSpacing: 1.2, textTransform: "uppercase", color: TM.swim, marginBottom: 6 }}>Host promo codes (owner)</div>
@@ -9212,7 +9212,7 @@ ${html}</body></html>`);
                                   setSwimLiveCode(code);
                                   syncServerClock(`swimLive/${code}/clock/host`);
                                 }}>
-                                  📡 Go live — let lane timers and parents join
+                                  📡 Go live — let lane timers and spectators join
                                 </button>
                               ) : (
                                 <div>
@@ -9231,7 +9231,7 @@ ${html}</body></html>`);
                                       Stop
                                     </button>
                                   </div>
-                                  <div style={{ fontSize:14, color:"#34465A" }}>Lane timers: open the app → <b>Lane timer</b> → this code → their lane. Parents: <b>Parent</b> → this code. Or send a link:</div>
+                                  <div style={{ fontSize:14, color:"#34465A" }}>Lane timers: open the app → <b>Lane timer</b> → this code → their lane. Spectators: <b>Spectator</b> → this code. Or send a link:</div>
                                   <div style={{ display:"flex", gap:8, flexWrap:"wrap", marginTop:8 }}>
                                     <button style={{ ...btnStyle(TM.ink, true), minHeight:40, padding:"0 12px", fontSize:14 }} onClick={() => navigator.clipboard?.writeText(location.origin + location.pathname + "?lane=" + swimLiveCode).catch(() => {})}>🔗 Copy lane timer link</button>
                                     <button style={{ ...btnStyle(TM.ink, true), minHeight:40, padding:"0 12px", fontSize:14 }} onClick={() => navigator.clipboard?.writeText(location.origin + location.pathname + "?meet=" + swimLiveCode).catch(() => {})}>🔗 Copy parent link</button>
