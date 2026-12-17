@@ -111,7 +111,18 @@ signin_check() {   # package, label, start_url ("" = the live site)
   adb logcat -c
   if [ -n "$3" ]; then adb shell am start -n "$1/studio.swimmeet.app.MainActivity" --es start_url "$3" >/dev/null
   else adb shell am start -n "$1/studio.swimmeet.app.MainActivity" >/dev/null; fi
-  if ! wait_log "swimmeet-android: Google and Apple sign-in on" 210; then
+  local tries=0
+  until wait_log "swimmeet-android: Google and Apple sign-in on" 150; do
+    tries=$((tries + 1))
+    # The emulator's Google Play services sometimes restart just after boot, and Android
+    # closes apps using its fonts with them. Start the app once more if that happened.
+    if [ "$tries" -ge 2 ] || adb shell pidof "$1" >/dev/null 2>&1; then break; fi
+    note "  $2: the app was closed by the phone (Google services restarting); starting it again"
+    adb logcat -c
+    if [ -n "$3" ]; then adb shell am start -n "$1/studio.swimmeet.app.MainActivity" --es start_url "$3" >/dev/null
+    else adb shell am start -n "$1/studio.swimmeet.app.MainActivity" >/dev/null; fi
+  done
+  if ! wait_log "swimmeet-android: Google and Apple sign-in on" 3; then
     if [ "$2" = test ]; then fail "test: page turns on Google and Apple sign-in in the app"; shot "4-signin-test-missing"
       adb logcat -d -s SwimmeetWeb:V Swimmeet:V | tr -d '\r' | tail -n 15 | sed 's/^/    /' >> "$SUM"
       adb logcat -d -b crash | tr -d '\r' | tail -n 20 | sed 's/^/    crash: /' >> "$SUM"
