@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-17: Admin page for the owners, on the branch only
+
+- New Admin button in the header (owners only) and a `?admin` link that opens it straight away.
+- People tab: everyone who has signed up, who is on right now (green dot), and each person's role (Host / Coach, Lane timer, Parent). Tap a person to change their role; it shows for them the next time they open or refresh the app.
+- Paying, Free hosts (turn off, or give someone hosting) and Codes tabs. The old "Host promo codes (owner)" card moved from Profile into Codes.
+- Needs before it works live: the database rules in triathlon-timer (people, roleSet, owners reading hostAccess) and the adminUsers function in triathlon-timer/store-billing, both deployed by Bobby.
+
 ## 2026-12-17: Host / Coach is the paid role, on the branch only
 
 - **Role picker:** Host is now "Host / Coach" ("I'm running a meet or bringing a team") with a navy PAID tag; Lane timer and Parent have green FREE tags.
