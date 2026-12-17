@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-17: password autofill
+
+- **Sign-in boxes:** the email box is labeled as the username and the password box as the current or new password, so Google Password Manager and iCloud Keychain offer to fill and save logins. After a good email sign-in or new account, the browser is told directly, so Chrome offers to save it.
+- **Change password:** the box is labeled as a new password with the account's email beside it (hidden), so the saved login gets updated.
+- **App and site share logins:** `/.well-known/assetlinks.json` links swimmeet.studio and the Android app (version 1.2), so a login saved on the website shows up in the app.
+
 ## 2026-12-17: Continue with Google and Apple inside the Android app
 
 - **Android app (version 1.1, versionCode 3):** the sign-in screen now shows Continue with Google and Continue with Apple inside the app too. Google opens the phone's own account picker (no typing a password); Apple opens Apple's sign-in over the app with a Cancel bar.

@@ -32,6 +32,14 @@ Google in the app works only once Firebase knows the app's signing key (Bobby, o
 
 Until then the button says "Google sign-in isn't switched on for this app yet. Use email for now."
 
+## Password autofill (2026-12-17)
+
+`/.well-known/assetlinks.json` on swimmeet.studio names this app (sideload key SHA-256), and the
+app names swimmeet.studio back (`asset_statements` in `strings.xml`), so Google Password Manager
+offers logins saved for swimmeet.studio inside the app too. Once the app is on Google Play, add the
+Play **App signing key** SHA-256 (Play Console, Setup > App signing) to `sha256_cert_fingerprints`
+in that file.
+
 Build: GitHub builds it on every push that touches `android/` or `index.html`; the
 results, the install file and screenshots are left on the commit's checks.
 Locally: `./gradlew :app:assembleRelease` (needs the Android SDK).

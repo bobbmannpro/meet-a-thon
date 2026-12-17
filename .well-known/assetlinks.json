@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.get_login_creds"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "studio.swimmeet.app",
+      "sha256_cert_fingerprints": [
+        "8F:19:3B:68:C5:4B:06:08:F8:13:FC:8B:D6:EB:A9:0F:E3:70:AD:62:DE:A1:54:6A:AE:8C:4C:07:96:26:30:F6"
+      ]
+    }
+  }
+]

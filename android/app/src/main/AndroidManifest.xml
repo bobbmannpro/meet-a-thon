@@ -15,6 +15,9 @@
         android:usesCleartextTraffic="${cleartext}"
         android:theme="@style/SwimTheme">
 
+        <!-- Password autofill: share saved logins with swimmeet.studio (2026-12-17). -->
+        <meta-data android:name="asset_statements" android:resource="@string/asset_statements" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

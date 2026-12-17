@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Swim Meet Studio</string>
+    <!-- Password autofill: logins saved for swimmeet.studio also show in the app
+         (the site's /.well-known/assetlinks.json names this app back). -->
+    <string name="asset_statements" translatable="false">[{\"relation\": [\"delegate_permission/common.get_login_creds\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://swimmeet.studio\"}}]</string>
 </resources>
