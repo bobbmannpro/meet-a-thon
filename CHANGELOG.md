@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-17: meets run inside the app (mockups 1, 2 and 3)
+
+- **Coach side:** a coach sets up their team once (name, color, swimmers) and gets a 5-letter team code to give hosts. Their home shows each meet as a card: a NEW invite with Accept / Decline, then Enter swimmers (picked from their saved list), Meet day and Results.
+- **Saved team list:** hosts add a team by its code (green ring = the coach gets invites right in the app) or by email as before. A host's own team is marked "Your team · no invite needed".
+- **Host home:** a ring shows how many teams are in ("1 of 2 teams in"), with entries and heats seeded by themselves. Coach asks to add a swimmer show as a gold card with Add / No.
+- **Seeding and adds page:** fastest swimmers in the middle lanes (3, 4, then 2, 5, then 1, 6), slowest or fastest heat first, and day-of adds either open until the start or approved by the host. The choices save with the meet.
+- **Meet day for coaches:** lane list for their team, Scratch goes in at once, Ask to add waits for the host (or goes straight in if adds are open). Program, psych sheet, lane sheets and team list to read or print.
+- **Results:** hosts press Send results to coaches. Coaches get Whole meet / My team with age, gender and event filters, places and best times, plus PDF, Labels and a Hy-Tek results file (.cl2, checked by a new test that reads it back).
+- **Enter times:** scratched lanes show "Scratched · no time needed" with Undo; Enter moves to the next time box.
+- **Step lists:** the coach and host steps on Import & export are rewritten for the in-app flow; files are only for other programs.
+- **Needs before it works live:** the new database rules (swimTeams, swimCoaches, swimInviteIndex, swimMeetPub, and the swimInvites block updated). Phone alerts are a switch that waits for a sender service.
+- Side branch only; not live.
+
 ## 2026-12-17: app sign-in never sits silent (app 1.3)
 
 - **Reported:** in the Android app, tapping a sign-in option did nothing.

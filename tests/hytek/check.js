@@ -89,6 +89,18 @@ for (const [n, t] of [["hy3", hy3], ["cl2", cl2]]) {
   check("up next: next heat, then skips an empty event, then nothing", n1.ht.heatNum === 2 && n1.ev.eventNum === 1 && n2.ev.eventNum === 3 && n3 === null, "next heat wrong");
 }
 
+// 8. The Hy-Tek results file coaches download reads back in with the right times, places and DQs.
+{
+  const L = (lane, name, team, ms, dq) => ({ lane, name, firstName: name.split(" ")[0], lastName: name.split(" ")[1], team, age: 10, seedMs: null, finalMs: ms, dq: !!dq });
+  const meet = { meetName: "Test Splash", date: "2027-01-07", pool: "25y", teams: [{ code: "SHRK", name: "Sharks" }, { code: "DOLF", name: "Dolphins" }], meetEntries: [], events: [
+    { eventNum: 1, distance: 50, stroke: "Freestyle", gender: "Girls", minAge: 9, maxAge: 10, heats: [{ heatNum: 1, lanes: [L(3, "Ava Fish", "SHRK", 31250), L(4, "Mia Wave", "DOLF", 30110), L(5, "Zoe Reef", "SHRK", null, true)] }] },
+    { eventNum: 2, distance: 25, stroke: "Backstroke", gender: "Boys", minAge: null, maxAge: 8, heats: [{ heatNum: 1, lanes: [L(4, "Leo Tide", "SHRK", 22870)] }] }] };
+  const all = A.meetResultsCl2(meet), mine = A.meetResultsCl2(meet, "SHRK");
+  const r = A.parseSdifResults(all.text), by = n => r.swims.find(x => x.name === n);
+  check("results .cl2: 160-wide lines, one team filters", all.swims === 4 && mine.swims === 3 && all.text.split("\r\n").filter(Boolean).every(l => l.length === 160), "cl2 shape wrong");
+  check("results .cl2 reads back: times, places, DQ", r.meetName === "Test Splash" && by("Ava Fish").timeMs === 31250 && by("Ava Fish").place === 2 && by("Mia Wave").place === 1 && by("Zoe Reef").dq && by("Leo Tide").stroke === "Backstroke", "cl2 round trip wrong");
+}
+
 fs.unlinkSync(tmp);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;
