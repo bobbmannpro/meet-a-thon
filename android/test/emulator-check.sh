@@ -107,12 +107,15 @@ tap_wait() {   # tap_text, retrying for up to $2 seconds while the page draws
 signin_check() {   # package, label, start_url ("" = the live site)
   adb shell am force-stop "$1"
   adb shell pm clear "$1" >/dev/null 2>&1
+  sleep 3   # pm clear can still be closing the app; starting it too soon got it closed again
   adb logcat -c
   if [ -n "$3" ]; then adb shell am start -n "$1/studio.swimmeet.app.MainActivity" --es start_url "$3" >/dev/null
   else adb shell am start -n "$1/studio.swimmeet.app.MainActivity" >/dev/null; fi
   if ! wait_log "swimmeet-android: Google and Apple sign-in on" 210; then
     if [ "$2" = test ]; then fail "test: page turns on Google and Apple sign-in in the app"; shot "4-signin-test-missing"
       adb logcat -d -s SwimmeetWeb:V Swimmeet:V | tr -d '\r' | tail -n 15 | sed 's/^/    /' >> "$SUM"
+      adb logcat -d -b crash | tr -d '\r' | tail -n 20 | sed 's/^/    crash: /' >> "$SUM"
+      adb logcat -d ActivityManager:I ActivityTaskManager:I '*:S' | tr -d '\r' | grep -i "swimmeet" | tail -n 10 | sed 's/^/    /' >> "$SUM"
     else note "SKIP  $2: the page it loads doesn't offer Google/Apple in the app yet"; fi
     return 1; fi
   pass "$2: page turns on Google and Apple sign-in in the app"
