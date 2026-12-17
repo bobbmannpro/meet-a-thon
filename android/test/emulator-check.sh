@@ -110,8 +110,10 @@ signin_check() {   # package, label, start_url ("" = the live site)
   adb logcat -c
   if [ -n "$3" ]; then adb shell am start -n "$1/studio.swimmeet.app.MainActivity" --es start_url "$3" >/dev/null
   else adb shell am start -n "$1/studio.swimmeet.app.MainActivity" >/dev/null; fi
-  if ! wait_log "swimmeet-android: Google and Apple sign-in on" 120; then
-    note "SKIP  $2: the page it loads doesn't offer Google/Apple in the app yet"; return 1; fi
+  if ! wait_log "swimmeet-android: Google and Apple sign-in on" 210; then
+    if [ "$2" = test ]; then fail "test: page turns on Google and Apple sign-in in the app"
+    else note "SKIP  $2: the page it loads doesn't offer Google/Apple in the app yet"; fi
+    return 1; fi
   pass "$2: page turns on Google and Apple sign-in in the app"
   # A fresh install starts on "What are you here to do?": pick Lane timer (free), which then asks to sign in.
   sleep 4; tap_wait "Lane timer" 12 && sleep 3
