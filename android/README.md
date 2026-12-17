@@ -6,11 +6,31 @@ in the phone's **Open with** and **Share** lists for meet files (.zip, .hy3,
 It hands the file to the website, which takes it from there (Import & export for
 a host, ribbon labels for a parent).
 
-- `app/` the app (plain Java, no extra libraries). Package `studio.swimmeet.app`.
+- `app/` the app (plain Java; AndroidX Credential Manager for Google sign-in). Package `studio.swimmeet.app`.
 - `testsender/` emulator check only: hands made-up meet files to the app like a Files app does. Never shipped.
 - `test/emulator-check.sh` the emulator check, run by `.github/workflows/android-swimmeet.yml`.
 - Inside the app the website gets `window.SwimmeetAndroid`: `takeFiles()`, `shareFile(name, mime, base64)`,
-  `printHtml(title, html)`, `keepAwake(on)`, `version()`. Only pages on swimmeet.studio get it.
+  `printHtml(title, html)`, `keepAwake(on)`, `googleSignIn()`, `version()`. Only pages on swimmeet.studio get it.
+
+## Google and Apple sign-in (2026-12-17)
+
+Google refuses its sign-in page inside an app's built-in browser, so **Continue with Google**
+uses Android's own account picker (Credential Manager). `googleSignIn()` answers the page with a
+`swimmeet-android-signin` event carrying a Google ID token, and the page signs in to Firebase with it.
+**Continue with Apple** uses Firebase's normal sign-in window, which the app opens over itself
+with a Cancel bar (Back closes it too).
+
+Google in the app works only once Firebase knows the app's signing key (Bobby, once, at a computer):
+
+1. console.firebase.google.com, project **timeathon**, gear, **Project settings**, **General**.
+2. **Add app**, Android. Package name `studio.swimmeet.app`, nickname `Swim Meet Studio Android`.
+3. Debug signing certificate SHA-1 (the install file that goes straight onto a phone):
+   `7B:D2:18:0F:57:7F:28:5B:2B:A7:D4:D4:B8:2A:95:3E:E6:D6:0D:E4`, then **Register app**.
+   Skip the google-services.json download and the SDK steps.
+4. Once the app is on Google Play: Play Console, the app, **Setup > App signing**, copy the
+   **App signing key certificate** SHA-1, then in Firebase open the Android app and **Add fingerprint**.
+
+Until then the button says "Google sign-in isn't switched on for this app yet. Use email for now."
 
 Build: GitHub builds it on every push that touches `android/` or `index.html`; the
 results, the install file and screenshots are left on the commit's checks.

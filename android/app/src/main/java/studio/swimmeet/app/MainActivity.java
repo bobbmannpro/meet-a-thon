@@ -7,6 +7,10 @@ package studio.swimmeet.app;
 //    opens it on Import & export (window.SwimmeetAndroid.takeFiles());
 //  - lets the page's file buttons pick files, save/share exports, print, keep
 //    the screen on for lane timers, and open email links in the mail app.
+//  - Continue with Google / Apple (2026-12-17): Google through Android's own
+//    account picker (Google refuses sign-in inside a web view), the ID token goes
+//    to the page (SwimmeetAndroid.googleSignIn()); Apple in a sign-in window over
+//    the app, so Firebase's popup flow finishes inside the app.
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
@@ -20,6 +24,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.os.SystemClock;
 import android.os.Environment;
 import android.os.Message;
@@ -32,7 +37,10 @@ import android.util.Base64;
 import android.util.Log;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.Gravity;
+import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -42,8 +50,23 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.Toast;
+
+import androidx.credentials.Credential;
+import androidx.credentials.CredentialManager;
+import androidx.credentials.CredentialManagerCallback;
+import androidx.credentials.CustomCredential;
+import androidx.credentials.GetCredentialRequest;
+import androidx.credentials.GetCredentialResponse;
+import androidx.credentials.exceptions.GetCredentialCancellationException;
+import androidx.credentials.exceptions.GetCredentialException;
+import androidx.credentials.exceptions.NoCredentialException;
+
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -72,6 +95,10 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> chooserCallback;
     private WebView printView;   // kept alive until the print job is handed over
     private StoreBilling store;   // Google Play subscriptions, made on first use
+    private FrameLayout root;
+    private LinearLayout authSheet;   // Apple's sign-in window, over the app
+    private WebView authView;
+    private boolean googleBusy;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -85,7 +112,7 @@ public class MainActivity extends Activity {
         }
         homeHost = Uri.parse(startUrl).getHost();
 
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(Color.WHITE);
         web = new WebView(this);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
@@ -194,14 +221,48 @@ public class MainActivity extends Activity {
             }
 
             // A link with target=_blank: open it in the browser or the right app.
+            // Firebase's sign-in window (Continue with Apple) opens over the app instead.
             @Override
             public boolean onCreateWindow(WebView view, boolean dialog, boolean gesture, Message msg) {
+                if (!trusted()) return false;
                 WebView temp = new WebView(MainActivity.this);
+                WebSettings ts = temp.getSettings();
+                ts.setJavaScriptEnabled(true);
+                ts.setDomStorageEnabled(true);
+                ts.setAllowFileAccess(false);
+                ts.setAllowContentAccess(false);
+                ts.setUserAgentString(web.getSettings().getUserAgentString());
+                CookieManager.getInstance().setAcceptThirdPartyCookies(temp, true);
                 temp.setWebViewClient(new WebViewClient() {
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                        openOutside(r.getUrl());
+                        Uri u = r.getUrl();
+                        if (v == authView) {
+                            if (isSignInPage(u)) return false;
+                            openOutside(u);
+                            return true;
+                        }
+                        if (isAuthStart(u)) { showAuthSheet(v); return false; }
+                        openOutside(u);
                         v.destroy();
+                        return true;
+                    }
+
+                    @Override
+                    public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
+                        // Some WebViews load a new window's first address without asking above.
+                        if (v != authView && url != null && isAuthStart(Uri.parse(url))) showAuthSheet(v);
+                    }
+                });
+                temp.setWebChromeClient(new WebChromeClient() {
+                    @Override
+                    public void onCloseWindow(WebView w) {   // Firebase closes it when sign-in is done
+                        if (w == authView) closeAuthSheet(false);
+                    }
+
+                    @Override
+                    public boolean onConsoleMessage(ConsoleMessage m) {
+                        Log.i(WEB_TAG, "[sign-in window] " + m.message());
                         return true;
                     }
                 });
@@ -238,6 +299,107 @@ public class MainActivity extends Activity {
         try { startActivity(i); } catch (ActivityNotFoundException e) {
             Toast.makeText(this, "No app on this phone can open that.", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    // ── Continue with Apple: Firebase's sign-in window, over the app ─────────
+    private boolean isAuthStart(Uri u) {
+        return "https".equals(u.getScheme()) && BuildConfig.AUTH_HOST.equalsIgnoreCase(u.getHost())
+                && u.getPath() != null && u.getPath().startsWith("/__/auth/");
+    }
+
+    // Pages the sign-in window may show: Firebase's handler and Apple's sign-in.
+    private boolean isSignInPage(Uri u) {
+        if (!"https".equals(u.getScheme()) || u.getHost() == null) return false;
+        String h = u.getHost().toLowerCase();
+        return h.equals(BuildConfig.AUTH_HOST) || h.equals("apple.com") || h.endsWith(".apple.com");
+    }
+
+    private void showAuthSheet(WebView v) {
+        if (authView == v) return;
+        if (authView != null) closeAuthSheet(false);
+        authView = v;
+        authSheet = new LinearLayout(this);
+        authSheet.setOrientation(LinearLayout.VERTICAL);
+        authSheet.setBackgroundColor(Color.WHITE);
+        authSheet.setClickable(true);   // taps stay in the sheet
+        Button cancel = new Button(this);
+        cancel.setText("✕  Cancel sign-in");
+        cancel.setAllCaps(false);
+        cancel.setTextSize(18);
+        cancel.setTextColor(Color.parseColor("#0A1626"));
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setMinHeight((int) (56 * getResources().getDisplayMetrics().density));
+        cancel.setOnClickListener(x -> closeAuthSheet(true));
+        authSheet.addView(cancel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        authSheet.addView(v, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(authSheet, new FrameLayout.LayoutParams(-1, -1));
+        Log.i(TAG, "sign-in window opened");
+    }
+
+    private void closeAuthSheet(boolean byUser) {
+        if (authSheet == null) return;
+        root.removeView(authSheet);
+        authSheet.removeAllViews();
+        if (authView != null) authView.destroy();
+        authSheet = null;
+        authView = null;
+        Log.i(TAG, "sign-in window closed" + (byUser ? " by the user" : ""));
+        if (byUser) sendSignIn("apple", null, "cancelled");
+    }
+
+    // ── Continue with Google: Android's account picker, ID token to the page ─
+    private void startGoogleSignIn() {
+        if (googleBusy) return;
+        googleBusy = true;
+        GetSignInWithGoogleOption option = new GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID).build();
+        GetCredentialRequest req = new GetCredentialRequest.Builder().addCredentialOption(option).build();
+        CredentialManager.create(this).getCredentialAsync(this, req, new CancellationSignal(), getMainExecutor(),
+                new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
+                    @Override
+                    public void onResult(GetCredentialResponse r) {
+                        googleBusy = false;
+                        Credential c = r.getCredential();
+                        if (c instanceof CustomCredential
+                                && GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(c.getType())) {
+                            try {
+                                String token = GoogleIdTokenCredential.createFrom(c.getData()).getIdToken();
+                                Log.i(TAG, "google: got an ID token");
+                                sendSignIn("google", token, null);
+                                return;
+                            } catch (Exception e) {
+                                Log.w(TAG, "google: unreadable credential: " + e);
+                            }
+                        } else {
+                            Log.w(TAG, "google: unexpected credential " + c.getType());
+                        }
+                        sendSignIn("google", null, "failed");
+                    }
+
+                    @Override
+                    public void onError(GetCredentialException e) {
+                        googleBusy = false;
+                        String msg = String.valueOf(e.getMessage());
+                        String code;
+                        if (e instanceof GetCredentialCancellationException) code = "cancelled";
+                        else if (e instanceof NoCredentialException) code = "no-account";
+                        // Google answers this way until Firebase knows the app's signing key.
+                        else if (msg.contains("[10]") || msg.contains("28444") || msg.toLowerCase().contains("developer console")) code = "not-set-up";
+                        else code = "failed";
+                        Log.w(TAG, "google: " + code + " (" + e.getType() + ": " + msg + ")");
+                        sendSignIn("google", null, code);
+                    }
+                });
+    }
+
+    private void sendSignIn(String provider, String idToken, String error) {
+        if (web == null || !trusted()) return;
+        JSONObject d = new JSONObject();
+        try {
+            d.put("provider", provider);
+            if (idToken != null) d.put("idToken", idToken);
+            if (error != null) d.put("error", error);
+        } catch (JSONException ignored) { }
+        web.evaluateJavascript("window.dispatchEvent(new CustomEvent('swimmeet-android-signin',{detail:" + d + "}))", null);
     }
 
     // ── Files from "Open with" and "Share" ──────────────────────────────────
@@ -348,7 +510,8 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (web != null && web.canGoBack()) web.goBack();
+        if (authSheet != null) { if (authView != null && authView.canGoBack()) authView.goBack(); else closeAuthSheet(true); }
+        else if (web != null && web.canGoBack()) web.goBack();
         else super.onBackPressed();
     }
 
@@ -367,6 +530,13 @@ public class MainActivity extends Activity {
     class Bridge {
         @JavascriptInterface
         public String version() { return BuildConfig.VERSION_NAME; }
+
+        // Continue with Google: answered with a 'swimmeet-android-signin' event.
+        @JavascriptInterface
+        public void googleSignIn() {
+            if (!trusted()) return;
+            runOnUiThread(MainActivity.this::startGoogleSignIn);
+        }
 
         // Files that came from "Open with" / "Share", as JSON [{name, mime, size, b64}].
         @JavascriptInterface

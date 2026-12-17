@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-17: Continue with Google and Apple inside the Android app
+
+- **Android app (version 1.1, versionCode 3):** the sign-in screen now shows Continue with Google and Continue with Apple inside the app too. Google opens the phone's own account picker (no typing a password); Apple opens Apple's sign-in over the app with a Cancel bar.
+- **Needs Bobby once:** Google in the app works after the app's signing key is added in Firebase (steps in `android/README.md`). Until then the button says Google sign-in isn't switched on yet.
+- **Older app installs and the iPhone app:** unchanged, the two buttons stay hidden there.
+
 ## 2026-12-17: Admin page for the owners, on the branch only
 
 - New Admin button in the header (owners only) and a `?admin` link that opens it straight away.

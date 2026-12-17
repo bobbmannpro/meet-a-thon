@@ -80,6 +80,53 @@ send "results.cl2" send
 if wait_log "kind results: results.cl2" 60; then pass "shared .cl2 read as results"; else fail "shared .cl2"; fi
 sleep 3; shot 3-share-cl2
 
+# 5. Continue with Google / Apple (2026-12-17).
+tap_text() {   # tap the on-screen element whose text or description is $1
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  local b
+  b=$(adb exec-out cat /sdcard/ui.xml | python3 -c "
+import re, sys
+x = sys.stdin.read()
+for n in re.finditer(r'<node [^>]*>', x):
+    t = n.group(0)
+    if re.search(r'(text|content-desc)=\"[^\"]*' + re.escape(sys.argv[1]), t):
+        m = re.search(r'bounds=\"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]\"', t)
+        if m:
+            a, b2, c, d = map(int, m.groups()); print((a + c) // 2, (b2 + d) // 2); break
+" "$1")
+  [ -n "$b" ] && adb shell input tap $b && return 0
+  return 1
+}
+signin_check() {   # package, label, start_url ("" = the live site)
+  adb shell am force-stop "$1"
+  adb shell pm clear "$1" >/dev/null 2>&1
+  adb logcat -c
+  if [ -n "$3" ]; then adb shell am start -n "$1/studio.swimmeet.app.MainActivity" --es start_url "$3" >/dev/null
+  else adb shell am start -n "$1/studio.swimmeet.app.MainActivity" >/dev/null; fi
+  if ! wait_log "swimmeet-android: Google and Apple sign-in on" 120; then
+    note "SKIP  $2: the page it loads doesn't offer Google/Apple in the app yet"; return 1; fi
+  pass "$2: page shows Continue with Google and Continue with Apple"
+  sleep 4; shot "4-signin-$2"
+  return 0
+}
+if signin_check "$PKG" test "$SITE"; then
+  # No Google account on the emulator: Android's picker answers "no account" and the page says so.
+  if tap_text "Continue with Google"; then
+    if wait_log "google: " 30; then pass "test: Continue with Google asks Android ($(adb logcat -d -s Swimmeet:V | tr -d '\r' | grep -m1 -o 'google: [a-z-]*'))"
+    else fail "test: Continue with Google reached Android"; fi
+    sleep 3; shot 5-google-no-account
+  else fail "test: found the Continue with Google button"; fi
+fi
+# The real app on the live site: Apple's sign-in window opens over the app (needs swimmeet.studio's page with this change).
+if signin_check studio.swimmeet.app live ""; then
+  if tap_text "Continue with Apple"; then
+    if wait_log "sign-in window opened" 40; then pass "live: Continue with Apple opens the sign-in window"; sleep 8; shot 6-apple-window
+      adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK
+      if wait_log "sign-in window closed" 15; then pass "live: Back closes the sign-in window"; else fail "live: Back closes the sign-in window"; fi
+    else fail "live: Continue with Apple opens the sign-in window"; fi
+  else fail "live: found the Continue with Apple button"; fi
+fi
+
 note ""
 note "Page console (last lines):"
 adb logcat -d -s SwimmeetWeb:V Swimmeet:V SwimSender:V | tr -d '\r' | tail -n 40 >> "$SUM"

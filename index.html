@@ -6018,18 +6018,49 @@ ${html}</body></html>`);
         }
         // Google / Apple: a popup (a redirect if the browser blocks popups). Same Firebase
         // project as Timeathon, so one Google or Apple account works on both sites.
-        // Hidden inside the phone apps: Google refuses sign-in inside an app's web view,
-        // and an iPhone app that offers Google must also offer Apple natively.
+        // Inside the Android app (version with SwimmeetAndroid.googleSignIn): Google
+        // refuses sign-in inside an app's web view, so the app asks Android for the
+        // Google account and hands back an ID token; Apple runs in the app's own
+        // sign-in window. Still hidden in the iPhone app (it must offer Apple natively).
         const [needProfile, setNeedProfile] = useState(false);
-        const SOCIAL_SIGNIN = !window.SwimmeetAndroid && !window.SwimmeetIOS;
+        const ANDROID_SOCIAL = !!window.SwimmeetAndroid && !window.SwimmeetIOS && typeof window.SwimmeetAndroid.googleSignIn === "function";
+        const SOCIAL_SIGNIN = (!window.SwimmeetAndroid && !window.SwimmeetIOS) || ANDROID_SOCIAL;
+        // The Android app answers googleSignIn() with a 'swimmeet-android-signin' event:
+        // { provider: "google", idToken } or { provider, error: cancelled | no-account | not-set-up | failed }.
+        function androidGoogleCredential() {
+          return new Promise((resolve, reject) => {
+            const h = (e) => {
+              const d = (e && e.detail) || {};
+              if (d.provider !== "google") return;
+              window.removeEventListener("swimmeet-android-signin", h);
+              if (d.idToken) resolve(firebase.auth.GoogleAuthProvider.credential(d.idToken));
+              else reject({ code: "android/" + (d.error || "failed"), message: d.message || "" });
+            };
+            window.addEventListener("swimmeet-android-signin", h);
+            try { window.SwimmeetAndroid.googleSignIn(); }
+            catch (err) { window.removeEventListener("swimmeet-android-signin", h); reject({ code: "android/failed" }); }
+          });
+        }
+        // The app's Apple sign-in window was closed with its Cancel button or Back.
+        useEffect(() => {
+          if (!ANDROID_SOCIAL) return;
+          console.log("swimmeet-android: Google and Apple sign-in on");
+          const h = (e) => { const d = (e && e.detail) || {}; if (d.provider === "apple" && d.error === "cancelled") setAuthWorking(false); };
+          window.addEventListener("swimmeet-android-signin", h);
+          return () => window.removeEventListener("swimmeet-android-signin", h);
+        }, []);
         function socialProvider(kind) {
           if (kind === "google") { const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: "select_account" }); return p; }
           const p = new firebase.auth.OAuthProvider("apple.com"); p.addScope("email"); p.addScope("name"); return p;
         }
         async function authSocial(kind) {
           setAuthError(""); setAuthWorking(true);
-          try { await auth.signInWithPopup(socialProvider(kind)); }
+          try {
+            if (kind === "google" && ANDROID_SOCIAL) await auth.signInWithCredential(await androidGoogleCredential());
+            else await auth.signInWithPopup(socialProvider(kind));
+          }
           catch (e) {
+            if (e && e.code === "android/cancelled") { setAuthWorking(false); return; }
             if (e && (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment")) { try { await auth.signInWithRedirect(socialProvider(kind)); return; } catch (e2) { e = e2; } }
             if (!(e && (e.code === "auth/popup-closed-by-user" || e.code === "auth/cancelled-popup-request"))) setAuthError(friendlyAuthError(e && e.code));
           }
@@ -6091,6 +6122,7 @@ ${html}</body></html>`);
             const viaPw = (u.providerData || []).some(p => p.providerId === "password");
             const soc = (u.providerData || []).find(p => p.providerId === "google.com" || p.providerId === "apple.com");
             if (viaPw) await u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email, deletePw));
+            else if (soc && soc.providerId === "google.com" && ANDROID_SOCIAL) await u.reauthenticateWithCredential(await androidGoogleCredential());
             else if (soc) await u.reauthenticateWithPopup(socialProvider(soc.providerId === "google.com" ? "google" : "apple"));
             const uid = u.uid;
             await rtdb.ref("users/" + uid).remove();
@@ -6101,7 +6133,7 @@ ${html}</body></html>`);
             alert("Your account and data have been deleted.");
           } catch (e) {
             setDeleteStep(1);
-            setPrivacyMsg(e && (e.code === "auth/wrong-password" || e.code === "auth/invalid-credential" || e.code === "auth/invalid-login-credentials")
+            setPrivacyMsg(e && e.code === "android/cancelled" ? "" : e && /^android\//.test(e.code || "") ? friendlyAuthError(e.code) : e && (e.code === "auth/wrong-password" || e.code === "auth/invalid-credential" || e.code === "auth/invalid-login-credentials")
               ? "That password isn't right." : "Couldn't delete the account: " + ((e && e.message) || "try again"));
           }
         }
@@ -6153,6 +6185,9 @@ ${html}</body></html>`);
           if (code === "auth/account-exists-with-different-credential") return "That email already has an account with a different sign-in. Use the way you signed in before (for example email and password).";
           if (code === "auth/operation-not-allowed") return "That sign-in option isn't switched on yet. Use email for now.";
           if (code === "auth/unauthorized-domain") return "Google and Apple sign-in aren't set up for this web address yet. Use email for now.";
+          if (code === "android/no-account") return "Add a Google account to this phone (Settings › Accounts) or use email.";
+          if (code === "android/not-set-up") return "Google sign-in isn't switched on for this app yet. Use email for now.";
+          if (code === "android/failed") return "Google sign-in didn't work. Try again or use email.";
           if (code === "auth/popup-blocked") return "Your browser blocked the sign-in window. Allow pop-ups for swimmeet.studio and try again.";
           const map = { "auth/invalid-email": "Invalid email address.", "auth/user-not-found": "No account with that email.", "auth/wrong-password": "Incorrect password.", "auth/email-already-in-use": "An account with that email already exists.", "auth/weak-password": "Password must be at least 6 characters.", "auth/invalid-credential": "Incorrect email or password." };
           return map[code] || "Something went wrong. Please try again.";
