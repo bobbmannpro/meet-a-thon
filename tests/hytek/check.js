@@ -101,6 +101,38 @@ for (const [n, t] of [["hy3", hy3], ["cl2", cl2]]) {
   check("results .cl2 reads back: times, places, DQ", r.meetName === "Test Splash" && by("Ava Fish").timeMs === 31250 && by("Ava Fish").place === 2 && by("Mia Wave").place === 1 && by("Zoe Reef").dq && by("Leo Tide").stroke === "Backstroke", "cl2 round trip wrong");
 }
 
+// 9. Swimmer details: Team Manager's D1 line gives the legal name, middle initial,
+//    "goes by" name, USA ID and school year; they reach the host with an entry and
+//    go out in the results file (D0 USA ID, D3 preferred name), never group or status.
+{
+  const D1 = ("D1F  777" + "Riverly".padEnd(20) + "Katherine".padEnd(20) + "Kate".padEnd(20) + "J" + "071514KATJRIVE".padEnd(14)).padEnd(88) + "07152014" + " 12" + "Jr" + "".padEnd(11) + "USA";
+  const p = A.parseHytekHy3("A107\nC1FAKE  Fake Team\n" + D1 + "\n");
+  const a = p.athletes[0] || {};
+  check(".hy3 D1 reads legal name, middle, goes-by, USA ID, school year", a.legalFirst === "Katherine" && a.middle === "J" && a.pref === "Kate" && a.usaId === "071514KATJRIVE" && a.schoolYear === "Jr" && a.citizen === "USA" && a.name === "Kate Riverly",
+    JSON.stringify(a));
+  const r = A.swimRosterFromHy3(a);
+  check("roster row from .hy3 keeps legal first name and goes-by", r.firstName === "Katherine" && r.pref === "Kate" && r.name === "Kate Riverly" && r.usaId === "071514KATJRIVE", JSON.stringify(r));
+  check("Build ID: MMDDYY + 3 first + middle + 4 last", A.swimBuildUsaId({ firstName: "Katherine", middle: "j", lastName: "Riverly", dob: "2014-07-15" }) === "071514KATJRIVE"
+    && A.swimBuildUsaId({ firstName: "Al", lastName: "Wu", dob: "2015-01-02" }) === "010215AL**WU**" && A.swimBuildUsaId({ firstName: "Al", lastName: "Wu" }) === "", "ID shape wrong");
+  const old = A.swimDetail({ name: "Ben  Tide", gender: "Boys", dob: "2016-03-01" });
+  check("an older roster row splits its name", old.firstName === "Ben" && old.lastName === "Tide" && old.citizen === "USA", JSON.stringify(old));
+  const host = A.swimHostDetails({ ...r, group: "Gold", started: "2023-01-09", status: "Exhibition", inactive: true, club2: "High school" });
+  check("host gets name, USA ID, school year; not group, start date, status", host.usaId === "071514KATJRIVE" && host.legalFirst === "Katherine" && host.schoolYear === "Jr"
+    && !("group" in host) && !("started" in host) && !("status" in host) && !("inactive" in host) && !("club2" in host), JSON.stringify(host));
+  const meet = { meetName: "Detail Dash", date: "2027-01-07", pool: "25y", teams: [], meetEntries: [], events: [{ eventNum: 1, distance: 50, stroke: "Freestyle", gender: "Girls", minAge: 11, maxAge: 12, heats: [] }] };
+  const m = A.mergeInviteSubmission(meet, { code: "FAKE", name: "Fake Team" }, { swimmers: [{ name: "Kate Riverly", gender: "Girls", dob: "2014-07-15", age: 12, ...host, group: "Gold", events: [{ eventNum: 1, seedMs: 35000 }] }] });
+  const e = m.meetEntries[0];
+  check("host entry carries USA ID and legal name, not group", e.usaId === "071514KATJRIVE" && e.legalFirst === "Katherine" && e.lastName === "Riverly" && e.firstName === "Kate" && !("group" in e), JSON.stringify(e));
+  meet.meetEntries = m.meetEntries; meet.teams = m.teams;
+  meet.events[0].heats = [{ heatNum: 1, lanes: [{ lane: 4, name: "Kate Riverly", firstName: "Kate", lastName: "Riverly", team: "FAKE", entryId: e.id, age: 12, finalMs: 34120 }] }];
+  const out = A.meetResultsCl2(meet), lines = out.text.split("\r\n");
+  const d0 = lines.find(l => l.startsWith("D0")) || "", d3 = lines.find(l => l.startsWith("D3")) || "";
+  check("results .cl2: legal name + middle, USA ID in D0, goes-by in D3", d0.slice(11, 39).trim() === "Riverly, Katherine J" && d0.slice(39, 51) === "071514KATJRI" && d0.slice(51, 55) === "AUSA"
+    && d3.slice(2, 16) === "071514KATJRIVE" && d3.slice(16, 31).trim() === "Kate" && lines.filter(Boolean).every(l => l.length === 160), `D0 "${d0.slice(0, 64)}" D3 "${d3.slice(0, 32)}"`);
+  const back = A.parseSdifResults(out.text).swims[0] || {};
+  check("results .cl2 with D3 still reads back", back.timeMs === 34120 && back.lastName === "Riverly", JSON.stringify(back));
+}
+
 fs.unlinkSync(tmp);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;

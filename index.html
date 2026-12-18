@@ -399,6 +399,9 @@
         question: <><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.3a2.8 2.8 0 1 1 3.6 2.7c-.6.2-.9.7-.9 1.3v.9"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/></>,
         link: <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></>,
         calendar: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></>,
+        id: <><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M6 16c.6-1.6 1.8-2.4 3-2.4s2.4.8 3 2.4M14 10h4M14 13h3"/></>,
+        search: <><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></>,
+        wand: <path d="M4 20L16 8M14 4v3M18 8h3M17 4l2-2M19 11l1.5 1.5"/>,
         live: <><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M7 7a7 7 0 0 0 0 10M17 7a7 7 0 0 1 0 10M4.2 4.2a11 11 0 0 0 0 15.6M19.8 4.2a11 11 0 0 1 0 15.6"/></>,
       };
       function PdIcon({ name, size = 22, width = 2.4, style }) {
@@ -2474,6 +2477,56 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
       const SDIF_COURSE = { Y: "25y", S: "25m", L: "50m" };
       function normName(s) { return String(s || "").toLowerCase().replace(/[^a-z ]/g, "").replace(/\s+/g, " ").trim(); }
       function ageToday(sw) { return swimAgeOn(sw, new Date().toLocaleDateString("en-CA")); }
+      // ── Swimmer details on the coach's roster (like Team Manager's Add Athlete) ──
+      // { name, firstName (legal), middle, lastName, pref ("goes by"), gender, dob,
+      //   usaId, citizen, status, inactive, group, subgroup, started, schoolYear, club2 }.
+      // name stays "goes-by first + last" so every older screen keeps matching by name.
+      // Older rows only have name / gender / dob; swimDetail splits the name for them.
+      const SWIM_STATUSES = ["Normal", "Exhibition", "Foreigner", "Disabled", "Rookie"];
+      const SWIM_HOST_FIELDS = ["legalFirst", "middle", "pref", "lastName", "usaId", "schoolYear", "citizen"];
+      function swimDetail(s) {
+        const nm = String((s && s.name) || "").trim().replace(/\s+/g, " "), parts = nm ? nm.split(" ") : [];
+        const hasSplit = s && (s.firstName || s.lastName);
+        return { ...s, name: nm, firstName: hasSplit ? s.firstName || "" : parts[0] || "", lastName: hasSplit ? s.lastName || "" : parts.slice(1).join(" "),
+          middle: (s && s.middle) || "", pref: (s && s.pref) || "", usaId: (s && s.usaId) || "", citizen: (s && s.citizen) || "USA", status: (s && s.status) || "Normal",
+          inactive: !!(s && s.inactive), group: (s && s.group) || "", subgroup: (s && s.subgroup) || "", started: (s && s.started) || "",
+          schoolYear: (s && s.schoolYear) || "", club2: (s && s.club2) || "", gender: (s && s.gender) || "", dob: (s && s.dob) || null };
+      }
+      function swimDisplayName(s) { return `${String(s.pref || s.firstName || "").trim()} ${String(s.lastName || "").trim()}`.trim().replace(/\s+/g, " "); }
+      // Team Manager's old-style ID: birth MMDDYY, 3 letters of the legal first name,
+      // middle initial (* if none), 4 letters of the last name; 14 characters.
+      function swimBuildUsaId(s) {
+        const m = /^(\d{4})-(\d\d)-(\d\d)/.exec((s && s.dob) || ""); if (!m) return "";
+        const clean = t => String(t || "").toUpperCase().replace(/[^A-Z]/g, "");
+        const f = clean(s.firstName), l = clean(s.lastName); if (!f || !l) return "";
+        return m[2] + m[3] + m[1].slice(2) + (f + "***").slice(0, 3) + (clean(s.middle).slice(0, 1) || "*") + (l + "****").slice(0, 4);
+      }
+      // A Team Manager .hy3 swimmer as a roster row (only fields the file has).
+      function swimRosterFromHy3(a) {
+        const r = { name: a.name, firstName: a.legalFirst || a.firstName || "", lastName: a.lastName || "", gender: a.gender || "", dob: a.dob || null };
+        if (a.middle) r.middle = a.middle;
+        if (a.pref && a.pref !== r.firstName) r.pref = a.pref;
+        if (a.usaId) r.usaId = a.usaId;
+        if (a.schoolYear) r.schoolYear = a.schoolYear;
+        if (a.citizen) r.citizen = a.citizen;
+        r.name = swimDisplayName(r) || a.name;
+        return r;
+      }
+      // What a meet's host gets about a swimmer: the name, the USA ID and school year
+      // for the meet files. Group, start date, status and second club stay with the coach.
+      function swimHostDetails(r) {
+        if (!r) return {};
+        const out = {}, src = { ...r, legalFirst: r.legalFirst || r.firstName };
+        SWIM_HOST_FIELDS.forEach(k => { const v = src[k] != null ? String(src[k]).trim() : ""; if (v) out[k] = v; });
+        if (out.usaId) out.usaId = out.usaId.toUpperCase();
+        return out;
+      }
+      // Fill blank fields of a saved roster row from another copy of the same swimmer.
+      function swimFillBlanks(r, n) {
+        const out = { ...r };
+        Object.keys(n || {}).forEach(k => { const v = n[k]; if (v != null && v !== "" && (out[k] == null || out[k] === "")) out[k] = v; });
+        return out;
+      }
       function resultKey(r) { return `${r.distance}_${r.stroke}_${r.course || "25y"}`; }
       function strokeShort(st) { return { Freestyle: "Free", Backstroke: "Back", Breaststroke: "Breast", Butterfly: "Fly" }[st] || st; }
       function bestsOf(sw) {
@@ -2917,8 +2970,13 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
           const evs = asList(s.events).filter(x => x && evNums.has(String(x.eventNum)))
             .map(x => { const ev = meet.events.find(e => String(e.eventNum) === String(x.eventNum)); const ms = x.seedMs || null;
               return { eventNum: ev.eventNum, seedMs: ms, seedTime: ms ? formatSwimTime(ms) : "NT" }; });
-          return { id: prev ? prev.id : newId("me"), athleteId: prev ? prev.athleteId || null : null, name: nm, firstName: parts[0] || "", lastName: parts.slice(1).join(" "),
-            team: team.code, gender: s.gender || "", age: s.age || null, dob: s.dob || null, fromInvite: true, events: evs };
+          // Swimmer details from the coach's roster (legal name, USA ID, school year) ride along for the meet files.
+          const det = {};
+          ["legalFirst", "middle", "pref", "usaId", "schoolYear", "citizen"].forEach(k => { const v = s[k] != null ? String(s[k]).trim() : ""; if (v) det[k] = v; });
+          const ln = s.lastName ? String(s.lastName).trim() : parts.slice(1).join(" ");
+          const fn = s.lastName ? (det.pref || det.legalFirst || parts[0] || "") : (parts[0] || "");
+          return { id: prev ? prev.id : newId("me"), athleteId: prev ? prev.athleteId || null : null, name: nm, firstName: fn, lastName: ln,
+            team: team.code, gender: s.gender || "", age: s.age || null, dob: s.dob || null, ...det, fromInvite: true, events: evs };
         }).filter(e => e.events.length);
         const teams = (meet.teams || []).some(t => t.code === team.code) ? meet.teams : [...(meet.teams || []), { code: team.code, name: team.name }];
         return { ...meet, teams, meetEntries: [...all.filter(e => e.team !== team.code), ...add] };
@@ -3468,18 +3526,20 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
           const found = texts.flatMap(t => { try { return parseHytekHy3(t).athletes || []; } catch (_) { return []; } });
           if (!found.length) { setFileMsg({ ok: false, text: "No swimmers found. Pick a Team Manager .hy3 file, or the .zip it came in." }); return; }
           const have = new Set(list.map(s => (s.name || "").toLowerCase()));
-          const add = found.filter(a => a.name && !have.has(a.name.toLowerCase())).map(a => ({ key: newId("cs"), name: a.name, gender: a.gender || "", dob: a.dob || null, age: a.age || null, seeds: {}, events: {} }));
+          const add = found.filter(a => a.name && !have.has(a.name.toLowerCase())).map(a => ({ key: newId("cs"), name: a.name, gender: a.gender || "", dob: a.dob || null, age: a.age || null, seeds: {}, events: {}, det: swimRosterFromHy3(a) }));
           save([...list, ...add].sort((a, b) => a.name.localeCompare(b.name)));
           setFileMsg({ ok: true, text: `Added ${add.length} swimmer${add.length === 1 ? "" : "s"}${found.length > add.length ? ` (${found.length - add.length} already here)` : ""}.` });
         }
         async function submit() {
           setBusy(true); setErr(null);
-          const swimmers = list.filter(s => Object.keys(s.events || {}).length).map(s => ({ name: s.name, gender: s.gender || "", dob: s.dob || null, age: s.age || null,
-            events: evs.filter(ev => String(ev.eventNum) in s.events).map(ev => ({ eventNum: ev.eventNum, seedMs: s.events[String(ev.eventNum)] || null })) }));
+          const mine = n => asList(extraRoster).find(r => r && (r.name || "").toLowerCase() === (n || "").toLowerCase());
+          const swimmers = list.filter(s => Object.keys(s.events || {}).length).map(s => { const r = mine(s.name) || s.det || null;
+            return { name: s.name, gender: s.gender || (r && r.gender) || "", dob: s.dob || (r && r.dob) || null, age: s.age || null, ...swimHostDetails(r),
+              events: evs.filter(ev => String(ev.eventNum) in s.events).map(ev => ({ eventNum: ev.eventNum, seedMs: s.events[String(ev.eventNum)] || null })) }; });
           try {
             await rtdb.ref("swimInvites/" + id + "/submission").set({ at: Date.now(), swimmers });
             if (!inv.reply || inv.reply.v !== "accepted") rtdb.ref("swimInvites/" + id + "/reply").set({ v: "accepted", at: Date.now() }).catch(() => {});
-            if (onRosterAdd) onRosterAdd(list.map(s => ({ name: s.name, gender: s.gender || "", dob: s.dob || null })));
+            if (onRosterAdd) onRosterAdd(list.map(s => ({ ...(s.det || {}), name: s.name, gender: s.gender || "", dob: s.dob || null })));
             try { localStorage.removeItem(draftKey); } catch (_) {}
             setDone(true); window.scrollTo(0, 0);
           } catch (e) { setErr("It didn't send: " + ((e && e.message) || "check your connection and press Submit again.")); }
@@ -3686,10 +3746,14 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
               const ageCode = (ev.minAge != null ? String(ev.minAge).padStart(2, "0") : "UN") + (ev.maxAge != null && ev.maxAge < 99 ? String(ev.maxAge).padStart(2, "0") : "OV");
               const c = course(ev.course || meet.pool);
               const place = l.dq ? "" : String(ranked.findIndex(x => cutHundredth(x.l.finalMs) === cutHundredth(l.finalMs)) + 1);
-              out.push(line([[0, "D09"], [11, pad(`${last}, ${first}`, 28)], [51, "AUSA"], [55, mdy(ent.dob)], [63, pad(l.age || ent.age || "", 2, true)], [65, sex + evSex],
+              const legal = ent.legalFirst || first, uid = String(ent.usaId || "").toUpperCase().replace(/\s+/g, "");
+              const mid = ent.middle ? " " + String(ent.middle).slice(0, 1).toUpperCase() : "";
+              out.push(line([[0, "D09"], [11, pad(`${last}, ${legal}${mid}`, 28)], [39, pad(uid.slice(0, 12), 12)], [51, "A" + pad(String(ent.citizen || "USA").toUpperCase(), 3)], [55, mdy(ent.dob)], [63, pad(l.age || ent.age || "", 2, true)], [65, sex + evSex],
                 [67, pad(ev.distance, 4, true)], [71, String(strokeN(ev.stroke))], [72, pad(evLabel(ev), 4, true)], [76, ageCode], [80, mdy(meet.date) || today],
                 [88, pad(l.seedMs ? tm(l.seedMs) : "NT", 8, true)], [96, c], [115, pad(l.dq ? "DQ" : tm(l.finalMs), 8, true)], [123, c],
                 [128, pad(h.heatNum, 2, true)], [130, pad(l.lane, 2, true)], [135, pad(place, 3, true)]]));
+              const pref = ent.pref && ent.pref !== legal ? ent.pref : "";
+              if (uid || pref) out.push(line([[0, "D3"], [2, pad(uid, 14)], [16, pad(pref, 15)]]));
               n++;
             });
           });
@@ -4114,7 +4178,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         const addToRoster = list => {
           const have = new Set(roster.map(r => (r.name || "").toLowerCase()));
           const add = list.filter(r => r.name && !have.has(r.name.toLowerCase()));
-          const upd = roster.map(r => { const n = list.find(x => (x.name || "").toLowerCase() === (r.name || "").toLowerCase()); return n ? { ...r, gender: r.gender || n.gender || "", dob: r.dob || n.dob || null } : r; });
+          const upd = roster.map(r => { const n = list.find(x => (x.name || "").toLowerCase() === (r.name || "").toLowerCase()); return n ? swimFillBlanks(r, n) : r; });
           if (add.length || JSON.stringify(upd) !== JSON.stringify(roster)) saveRoster([...upd, ...add].sort((a, b) => a.name.localeCompare(b.name)));
         };
         const myCode = (team && team.abbr) || code || "";
@@ -4389,66 +4453,222 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         </>);
       }
 
+      // Coach roster: each swimmer's details, like Team Manager's Add Athlete.
+      // Girls are pink circles, boys blue squares, the age sits inside.
+      const SW_GIRL = "#C2255C", SW_BOY = "#0A64B0";
+      const SW_GROUP_COLORS = ["#0E8A7A", "#B44A00", "#6B3FA0", "#04613F", "#8A5A00", "#01386B", "#C2255C", "#0A64B0"];
+      function swimGroupColor(g, groups) { const i = groups.indexOf(g); return i < 0 ? PD.sub : SW_GROUP_COLORS[i % SW_GROUP_COLORS.length]; }
+      function SwimmerShape({ sw, size = 44 }) {
+        const age = ageToday(sw), g = sw.gender === "Girls", b = sw.gender === "Boys";
+        return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: g ? "50%" : b ? 8 : 12,
+          background: g ? SW_GIRL : b ? SW_BOY : "#FFFFFF", border: g || b ? "none" : `2px dashed ${TM.line}`, color: g || b ? "#FFFFFF" : PD.sub,
+          display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900, fontSize: Math.round(size * 0.4) }}>{age != null ? age : "?"}</span>;
+      }
       function SwimCoachRoster({ team, code, roster, saveRoster }) {
-        const [newSw, setNewSw] = useState(null);
+        const [edit, setEdit] = useState(null);                // { idx: number|null, sw }
         const [fileMsg, setFileMsg] = useState(null);
+        const [q, setQ] = useState("");
+        const [filt, setFilt] = useState("all");               // "all" | "noid" | group name
         const fileRef = useRef(null);
+        const list = roster.map(swimDetail);
+        const groups = [...new Set(list.map(s => s.group).filter(Boolean))].sort();
+        const noId = list.filter(s => !s.inactive && !s.usaId).length;
         const input = { width: "100%", background: "#FFFFFF", border: `2px solid ${TM.line}`, borderRadius: 12, padding: "10px 12px", color: TM.ink, fontSize: 16, boxSizing: "border-box", minHeight: 48 };
+        const sortRoster = l => l.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
         async function fromFile(files) {
           const texts = [];
           for (const f of files) {
             try { if (/\.zip$/i.test(f.name)) { const JSZip = await loadJSZip(); const z = await JSZip.loadAsync(f); for (const n of Object.keys(z.files).filter(n => /\.hy3$/i.test(n))) texts.push(await z.files[n].async("string")); }
               else if (/\.hy3$/i.test(f.name)) texts.push(await f.text()); } catch (_) {}
           }
-          const found = texts.flatMap(t => { try { return parseHytekHy3(t).athletes || []; } catch (_) { return []; } });
+          const found = texts.flatMap(t => { try { return parseHytekHy3(t).athletes || []; } catch (_) { return []; } }).map(swimRosterFromHy3);
           if (!found.length) { setFileMsg({ ok: false, text: "No swimmers found. Pick a Team Manager .hy3 file, or the .zip it came in." }); return; }
-          const have = new Set(roster.map(s => (s.name || "").toLowerCase()));
-          const add = found.filter(a => a.name && !have.has(a.name.toLowerCase())).map(a => ({ name: a.name, gender: a.gender || "", dob: a.dob || null }));
-          saveRoster([...roster, ...add].sort((a, b) => a.name.localeCompare(b.name)));
-          setFileMsg({ ok: true, text: `Added ${add.length} swimmer${add.length === 1 ? "" : "s"}.` });
+          let added = 0, filled = 0;
+          const next = roster.map(r => ({ ...r }));
+          found.forEach(a => {
+            const i = next.findIndex(r => (r.name || "").toLowerCase() === a.name.toLowerCase() || (a.usaId && r.usaId && r.usaId.toUpperCase() === a.usaId.toUpperCase()));
+            if (i < 0) { next.push(a); added++; return; }
+            const f = swimFillBlanks(next[i], a); if (JSON.stringify(f) !== JSON.stringify(next[i])) { next[i] = f; filled++; }
+          });
+          saveRoster(sortRoster(next));
+          setFileMsg({ ok: true, text: `Added ${added} swimmer${added === 1 ? "" : "s"}` + (filled ? `, filled in details for ${filled}.` : ".") });
         }
+        if (edit) return <SwimmerPage sw={edit.sw} isNew={edit.idx == null} groups={groups} team={team} code={code} input={input}
+          onBack={() => setEdit(null)}
+          onSave={sw => { const clean = {}; Object.entries(sw).forEach(([k, v]) => { if (v !== "" && v != null && v !== false) clean[k] = v; });
+            if (clean.citizen === "USA") delete clean.citizen; if (clean.status === "Normal") delete clean.status;
+            clean.name = swimDisplayName(sw);
+            const rest = roster.filter((r, j) => j !== edit.idx && (r.name || "").toLowerCase() !== clean.name.toLowerCase());
+            saveRoster(sortRoster([...rest, clean])); setEdit(null); }}
+          onRemove={() => { saveRoster(roster.filter((_, j) => j !== edit.idx)); setEdit(null); }} />;
+
         const color = (team && team.color) || TM.swim;
+        const ql = q.trim().toLowerCase();
+        const shown = list.map((s, i) => ({ s, i })).filter(({ s }) => (!ql || s.name.toLowerCase().includes(ql) || `${s.firstName} ${s.lastName}`.toLowerCase().includes(ql))
+          && (filt === "all" || (filt === "noid" ? !s.usaId && !s.inactive : s.group === filt)));
+        const chip = (k, label, dot) => (
+          <button key={k} onClick={() => setFilt(k)} aria-pressed={filt === k} style={{ flex: "none", minHeight: 40, borderRadius: 20, padding: "0 12px", cursor: "pointer",
+            border: `2px solid ${filt === k ? TM.ink : TM.line}`, background: filt === k ? TM.ink : "#FFFFFF", color: filt === k ? "#FFFFFF" : TM.ink,
+            fontWeight: 900, fontSize: 14, display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
+            {dot && <span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: "50%", background: dot, flex: "none" }} />}{label}</button>);
+        const bigBtn = { flex: 1, minHeight: 56, borderRadius: 14, border: `2px dashed ${TM.line}`, background: "#FFFFFF", color: TM.ink, fontSize: "clamp(13px, 3.9vw, 15px)", fontWeight: 900, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 5, whiteSpace: "nowrap", padding: "0 6px" };
         return (<div>
-          <PdHead icon="people" color={color} title="Roster" sub="Your swimmers, ready for every meet. Age groups and girl / boy events are picked for you." />
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
-            {roster.length === 0 && <div style={{ ...PD_CARD, borderStyle: "dashed", fontSize: 15, fontWeight: 700, color: PD.sub, textAlign: "center" }}>No swimmers yet.</div>}
-            {roster.map((s, i) => { const age = ageToday(s); return (
-              <div key={s.name + i} style={{ ...PD_CARD, padding: "10px 12px", display: "flex", alignItems: "center", gap: 10 }}>
-                <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: "50%", flex: "none", background: age != null ? color : "#FFFFFF", border: age != null ? "none" : `2px dashed ${TM.line}`,
-                  color: age != null ? "#FFFFFF" : PD.sub, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900, fontSize: 16 }}>{age != null ? age : "?"}</span>
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: "block", fontSize: 17, fontWeight: 900 }}>{s.name}</span>
-                  <span style={{ fontSize: 13, fontWeight: 700, color: PD.sub }}>{s.gender === "Girls" ? "Girl" : s.gender === "Boys" ? "Boy" : "Girl or boy?"}{s.dob ? "" : " · no birthday"}</span>
-                </span>
-                <button onClick={() => { if (window.confirm(`Take ${s.name} off your roster?`)) saveRoster(roster.filter((_, j) => j !== i)); }} aria-label={`Remove ${s.name}`}
-                  style={{ flex: "none", minHeight: 44, borderRadius: 22, border: `2px solid ${TM.line}`, background: "#FFFFFF", color: TM.live, fontWeight: 900, fontSize: 13, padding: "0 12px", cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}>
-                  <PdIcon name="trash" size={16} />Remove</button>
-              </div>); })}
+          <PdHead icon="people" color={color} title="Roster" sub={list.length ? `${list.length} swimmer${list.length === 1 ? "" : "s"}${noId ? ` · ${noId} need${noId === 1 ? "s" : ""} a USA ID` : " · all have USA IDs"}` : "Your swimmers, ready for every meet."} />
+          <div style={{ display: "flex", gap: 8 }}>
+            <button onClick={() => setEdit({ idx: null, sw: swimDetail({}) })} style={bigBtn}><PdIcon name="plus" size={20} width={3} />Add a swimmer</button>
+            <button onClick={() => fileRef.current && fileRef.current.click()} style={bigBtn}><PdIcon name="up" size={20} />From Team Manager</button>
+            <input ref={fileRef} type="file" multiple accept=".hy3,.zip,.HY3,.ZIP" style={{ display: "none" }} onChange={e => { const f = Array.from(e.target.files || []); e.target.value = ""; if (f.length) fromFile(f); }} />
           </div>
-          {newSw ? (
-            <div style={{ ...PD_CARD, borderColor: TM.swim, display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
-              <input value={newSw.name} onChange={e => setNewSw(f => ({ ...f, name: e.target.value }))} placeholder="First and last name" aria-label="Swimmer name" style={input} autoFocus />
-              <div style={{ display: "flex", gap: 8 }}>
-                {["Girls", "Boys"].map(g => <button key={g} onClick={() => setNewSw(f => ({ ...f, gender: g }))} aria-pressed={newSw.gender === g} style={{ ...btnStyle(TM.ink, newSw.gender !== g), flex: 1 }}>{g === "Girls" ? "Girl" : "Boy"}</button>)}
-              </div>
-              <label><span style={TM_LABEL}>Birthday</span><input type="date" value={newSw.dob} onChange={e => setNewSw(f => ({ ...f, dob: e.target.value }))} aria-label="Birthday" style={input} /></label>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button disabled={!newSw.name.trim()} onClick={() => { const nm = newSw.name.trim().replace(/\s+/g, " ");
-                  saveRoster([...roster.filter(r => r.name.toLowerCase() !== nm.toLowerCase()), { name: nm, gender: newSw.gender, dob: newSw.dob || null }].sort((a, b) => a.name.localeCompare(b.name)));
-                  setNewSw({ name: "", gender: newSw.gender, dob: "" }); }} style={{ ...btnStyle(TM.swim), flex: 2, opacity: newSw.name.trim() ? 1 : 0.5 }}>Add swimmer</button>
-                <button onClick={() => setNewSw(null)} style={{ ...btnStyle(TM.ink, true), flex: 1 }}>Done</button>
-              </div>
-            </div>
-          ) : (
-            <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-              <button onClick={() => setNewSw({ name: "", gender: "Girls", dob: "" })} style={{ flex: 1, minHeight: 56, borderRadius: 14, border: `2px dashed ${TM.line}`, background: "#FFFFFF", color: TM.ink, fontSize: "clamp(13px, 3.9vw, 15px)", fontWeight: 900, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 5, whiteSpace: "nowrap", padding: "0 6px" }}>
-                <PdIcon name="plus" size={20} width={3} />Add a swimmer</button>
-              <button onClick={() => fileRef.current && fileRef.current.click()} style={{ flex: 1, minHeight: 56, borderRadius: 14, border: `2px dashed ${TM.line}`, background: "#FFFFFF", color: TM.ink, fontSize: "clamp(13px, 3.9vw, 15px)", fontWeight: 900, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 5, whiteSpace: "nowrap", padding: "0 6px" }}>
-                <PdIcon name="up" size={20} />From Team Manager</button>
-              <input ref={fileRef} type="file" multiple accept=".hy3,.zip,.HY3,.ZIP" style={{ display: "none" }} onChange={e => { const f = Array.from(e.target.files || []); e.target.value = ""; if (f.length) fromFile(f); }} />
-            </div>
-          )}
           {fileMsg && <div role="status" style={{ ...rowStyle(fileMsg.ok ? TM.run : TM.live), marginTop: 10, fontSize: 15, fontWeight: 700 }}>{fileMsg.ok ? "✓ " : "✕ "}{fileMsg.text}</div>}
+          {list.length > 0 && <>
+            <label style={{ position: "relative", display: "block", marginTop: 12 }}>
+              <span aria-hidden="true" style={{ position: "absolute", left: 12, top: 13, color: PD.sub }}><PdIcon name="search" size={22} /></span>
+              <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a swimmer" aria-label="Find a swimmer" style={{ ...input, paddingLeft: 42 }} />
+            </label>
+            <div style={{ display: "flex", gap: 6, marginTop: 10, overflowX: "auto", paddingBottom: 2 }}>
+              {chip("all", "All")}
+              {groups.map(g => chip(g, g, swimGroupColor(g, groups)))}
+              {noId > 0 && chip("noid", "No USA ID", TM.live)}
+            </div>
+          </>}
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+            {list.length === 0 && <div style={{ ...PD_CARD, borderStyle: "dashed", fontSize: 15, fontWeight: 700, color: PD.sub, textAlign: "center" }}>No swimmers yet.</div>}
+            {list.length > 0 && shown.length === 0 && <div style={{ ...PD_CARD, borderStyle: "dashed", fontSize: 15, fontWeight: 700, color: PD.sub, textAlign: "center" }}>No one matches.</div>}
+            {shown.map(({ s, i }) => (
+              <button key={s.name + i} onClick={() => setEdit({ idx: i, sw: s })} aria-label={`Open ${s.name}`}
+                style={{ ...PD_CARD, padding: "10px 12px", display: "flex", alignItems: "center", gap: 10, cursor: "pointer", textAlign: "left", width: "100%", color: TM.ink, opacity: s.inactive ? 0.55 : 1, font: "inherit" }}>
+                <SwimmerShape sw={s} />
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "block", fontSize: 17, fontWeight: 900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.name}</span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 3 }}>
+                    {s.group && <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, fontWeight: 800, color: PD.sub }}>
+                      <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: "50%", background: swimGroupColor(s.group, groups) }} />{s.group}</span>}
+                    {s.inactive ? <span style={{ fontSize: 12, fontWeight: 900, color: PD.sub, border: `2px solid ${TM.line}`, borderRadius: 10, padding: "1px 7px" }}>Inactive</span>
+                      : s.usaId ? <span style={{ fontSize: 12, fontWeight: 900, color: "#FFFFFF", background: TM.run, borderRadius: 10, padding: "2px 8px" }}>✓ USA ID</span>
+                      : <span style={{ fontSize: 12, fontWeight: 900, color: "#FFFFFF", background: TM.live, borderRadius: 10, padding: "2px 8px" }}>No USA ID</span>}
+                    {!s.dob && <span style={{ fontSize: 13, fontWeight: 700, color: PD.sub }}>no birthday</span>}
+                  </span>
+                </span>
+                <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: "50%", background: TM.bgAlt, color: TM.ink, flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name="arrow" size={18} width={2.8} /></span>
+              </button>))}
+          </div>
+        </div>);
+      }
+
+      // One swimmer: four colour cards that open and close from a round button that
+      // never moves, then who sees what.
+      function SwimmerPage({ sw: start, isNew, groups, team, code, input, onBack, onSave, onRemove }) {
+        const [sw, setSw] = useState(start);
+        const [open, setOpen] = useState({ name: true, swimmer: true, usa: true, team: true });
+        const set = (k, v) => setSw(f => ({ ...f, [k]: v }));
+        const age = ageToday(sw);
+        const built = swimBuildUsaId(sw);
+        const canSave = !!(String(sw.firstName || sw.pref || "").trim() && String(sw.lastName || "").trim());
+        const field = (label, k, props = {}) => (
+          <label style={{ display: "block", flex: props.flex || "1 1 100%", minWidth: 0 }}><span style={TM_LABEL}>{label}</span>
+            <input value={sw[k] || ""} onChange={e => set(k, props.upper ? e.target.value.toUpperCase() : e.target.value)} aria-label={label}
+              type={props.type || "text"} maxLength={props.max} placeholder={props.ph || ""} list={props.list} autoCapitalize={props.upper ? "characters" : "words"}
+              style={{ ...input, ...(props.mono ? { fontFamily: "ui-monospace, Menlo, monospace", letterSpacing: 1 } : {}) }} /></label>);
+        const pick = (k, v, label, on, shape) => (
+          <button key={v} onClick={() => set(k, sw[k] === v && k !== "gender" ? "" : v)} aria-pressed={sw[k] === v}
+            style={{ flex: "1 1 0", minHeight: 48, borderRadius: 12, border: `2px solid ${sw[k] === v ? on : TM.line}`, background: sw[k] === v ? on : "#FFFFFF",
+              color: sw[k] === v ? "#FFFFFF" : TM.ink, fontWeight: 900, fontSize: 15, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "0 8px" }}>
+            {shape}{label}</button>);
+        const card = (k, color, icon, title, sub, body) => (
+          <div style={{ ...PD_CARD, padding: 0, marginTop: 10, borderColor: color, overflow: "hidden" }}>
+            <button onClick={() => setOpen(o => ({ ...o, [k]: !o[k] }))} aria-expanded={open[k]} aria-label={`${open[k] ? "Close" : "Open"} ${title}`}
+              style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: open[k] ? color : "#FFFFFF", color: open[k] ? "#FFFFFF" : TM.ink,
+                border: "none", cursor: "pointer", textAlign: "left", font: "inherit" }}>
+              <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 10, flex: "none", background: open[k] ? "rgba(255,255,255,0.18)" : color, color: "#FFFFFF",
+                display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name={icon} size={24} /></span>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: "block", fontWeight: 900, fontSize: 18 }}>{title}</span>
+                {!open[k] && sub && <span style={{ display: "block", fontSize: 13, fontWeight: 700, color: PD.sub, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sub}</span>}
+              </span>
+              <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: "50%", flex: "none", border: `2px solid ${open[k] ? "#FFFFFF" : TM.line}`,
+                display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name={open[k] ? "minus" : "plus"} size={20} width={3} /></span>
+            </button>
+            {open[k] && <div style={{ padding: "12px 12px 14px", display: "flex", flexWrap: "wrap", gap: 10 }}>{body}</div>}
+          </div>);
+        const who = (icon, color, title, what) => (
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "8px 0" }}>
+            <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: "50%", background: color, color: "#FFFFFF", flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name={icon} size={20} /></span>
+            <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontWeight: 900, fontSize: 15 }}>{title}</span>
+              <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: PD.sub }}>{what}</span></span>
+          </div>);
+        const girlShape = <span aria-hidden="true" style={{ width: 16, height: 16, borderRadius: "50%", background: sw.gender === "Girls" ? "#FFFFFF" : SW_GIRL }} />;
+        const boyShape = <span aria-hidden="true" style={{ width: 16, height: 16, borderRadius: 3, background: sw.gender === "Boys" ? "#FFFFFF" : SW_BOY }} />;
+        const shown = swimDisplayName(sw);
+        return (<div>
+          <button onClick={onBack} style={{ ...btnStyle(TM.ink, true), margin: "14px 0 4px", gap: 6, display: "inline-flex", alignItems: "center" }}>
+            <span aria-hidden="true" style={{ display: "inline-flex", transform: "scaleX(-1)" }}><PdIcon name="arrow" size={18} width={2.8} /></span>Roster</button>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "12px 0 4px" }}>
+            <SwimmerShape sw={sw} size={60} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 900, fontSize: 24, lineHeight: 1.1 }}>{shown || (isNew ? "New swimmer" : "Swimmer")}</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: PD.sub, marginTop: 3 }}>{[(team && team.name) || code, age != null ? `${age} years old` : null].filter(Boolean).join(" · ")}</div>
+            </div>
+          </div>
+
+          {card("name", "#0A64B0", "user", "Name", shown, <>
+            {field("Legal first name", "firstName", { flex: "1 1 60%" })}
+            {field("Middle initial", "middle", { flex: "1 1 25%", max: 1, upper: true })}
+            {field("Last name", "lastName")}
+            {field("Goes by", "pref", { ph: "Only if different, like Kate for Katherine" })}
+          </>)}
+          {card("swimmer", "#0E8A7A", "people", "Swimmer", [sw.gender === "Girls" ? "Girl" : sw.gender === "Boys" ? "Boy" : null, sw.dob ? `born ${sw.dob}` : null].filter(Boolean).join(" · "), <>
+            <div style={{ display: "flex", gap: 8, flex: "1 1 100%" }}>
+              {pick("gender", "Girls", "Girl", SW_GIRL, girlShape)}{pick("gender", "Boys", "Boy", SW_BOY, boyShape)}
+            </div>
+            <label style={{ display: "block", flex: "1 1 60%", minWidth: 0 }}><span style={TM_LABEL}>Birthday</span>
+              <input type="date" value={sw.dob || ""} onChange={e => set("dob", e.target.value || null)} aria-label="Birthday" style={input} /></label>
+            <div style={{ flex: "1 1 25%", minWidth: 90 }}><span style={TM_LABEL}>Age</span>
+              <div aria-label="Age" style={{ ...input, background: TM.bgAlt, fontWeight: 900, display: "flex", alignItems: "center" }}>{age != null ? age : "—"}</div></div>
+          </>)}
+          {card("usa", "#01386B", "id", "USA Swimming", sw.usaId ? `USA ID ${sw.usaId}` : "No USA ID yet", <>
+            {field("USA ID", "usaId", { max: 14, upper: true, mono: true, ph: "14 letters and numbers" })}
+            <div style={{ flex: "1 1 100%", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <button disabled={!built} onClick={() => set("usaId", built)} style={{ ...btnStyle(TM.navy, true), minHeight: 46, display: "inline-flex", alignItems: "center", gap: 6, opacity: built ? 1 : 0.45 }}>
+                <PdIcon name="wand" size={18} />Build ID</button>
+              <span style={{ fontSize: 13, fontWeight: 700, color: PD.sub, flex: "1 1 160px" }}>{built ? <>Makes <b style={{ fontFamily: "ui-monospace, Menlo, monospace" }}>{built}</b> from the name and birthday. Use the one USA Swimming gave if you have it.</> : "Needs a legal first name, last name and birthday."}</span>
+            </div>
+            {field("Citizen of", "citizen", { flex: "1 1 30%", max: 3, upper: true })}
+            <div style={{ flex: "1 1 60%", minWidth: 0 }}><span style={TM_LABEL}>Active</span>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button onClick={() => set("inactive", false)} aria-pressed={!sw.inactive} style={{ flex: 1, minHeight: 48, borderRadius: 12, border: `2px solid ${!sw.inactive ? TM.run : TM.line}`, background: !sw.inactive ? TM.run : "#FFFFFF", color: !sw.inactive ? "#FFFFFF" : TM.ink, fontWeight: 900, fontSize: 15, cursor: "pointer" }}>Active</button>
+                <button onClick={() => set("inactive", true)} aria-pressed={!!sw.inactive} style={{ flex: 1, minHeight: 48, borderRadius: 12, border: `2px solid ${sw.inactive ? PD.sub : TM.line}`, background: sw.inactive ? PD.sub : "#FFFFFF", color: sw.inactive ? "#FFFFFF" : TM.ink, fontWeight: 900, fontSize: 15, cursor: "pointer" }}>Inactive</button>
+              </div></div>
+            <div style={{ flex: "1 1 100%" }}><span style={TM_LABEL}>Meet status</span>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {SWIM_STATUSES.map(v => <button key={v} onClick={() => set("status", v)} aria-pressed={(sw.status || "Normal") === v}
+                  style={{ minHeight: 42, borderRadius: 21, padding: "0 14px", border: `2px solid ${(sw.status || "Normal") === v ? TM.navy : TM.line}`, background: (sw.status || "Normal") === v ? TM.navy : "#FFFFFF",
+                    color: (sw.status || "Normal") === v ? "#FFFFFF" : TM.ink, fontWeight: 900, fontSize: 14, cursor: "pointer" }}>{v}</button>)}
+              </div></div>
+          </>)}
+          {card("team", "#04613F", "shirt", "Team", [sw.group, sw.started ? `since ${sw.started}` : null].filter(Boolean).join(" · "), <>
+            {field("Group", "group", { flex: "1 1 45%", list: "swim-groups", ph: "Like Gold" })}
+            {field("Subgroup", "subgroup", { flex: "1 1 45%" })}
+            <datalist id="swim-groups">{groups.map(g => <option key={g} value={g} />)}</datalist>
+            <label style={{ display: "block", flex: "1 1 45%", minWidth: 0 }}><span style={TM_LABEL}>Started</span>
+              <input type="date" value={sw.started || ""} onChange={e => set("started", e.target.value)} aria-label="Started" style={input} /></label>
+            {field("School year", "schoolYear", { flex: "1 1 45%", max: 2, ph: "Fr, So, Jr, Sr" })}
+            {field("Second club", "club2", { ph: "Like a high school team" })}
+          </>)}
+
+          <div style={{ ...PD_CARD, marginTop: 12, background: PD.page }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 900, fontSize: 16 }}><PdIcon name="eye" size={20} />Who sees what</div>
+            {who("user", TM.run, "You, the coach", "Everything on this page.")}
+            {who("meets", TM.navy, "A meet's host, when you enter", "Name, girl or boy, birthday, USA ID, school year. They need these for the meet files.")}
+            {who("people", PD.sub, "Other coaches and parents", "Name, age, team and times. Never the birthday or USA ID.")}
+          </div>
+
+          <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+            <button disabled={!canSave} onClick={() => onSave(sw)} style={{ ...btnStyle(TM.run), flex: 2, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, opacity: canSave ? 1 : 0.5 }}>
+              <PdIcon name="save" size={20} />{isNew ? "Add swimmer" : "Save"}</button>
+            {!isNew && <button onClick={() => { if (window.confirm(`Take ${shown || "this swimmer"} off your roster?`)) onRemove(); }}
+              style={{ ...btnStyle(TM.live, true), flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}><PdIcon name="trash" size={18} />Remove</button>}
+          </div>
+          {!canSave && <div style={{ fontSize: 14, fontWeight: 700, color: PD.sub, marginTop: 6 }}>Add a first and last name to save.</div>}
         </div>);
       }
 
@@ -5281,7 +5501,9 @@ ${html}</body></html>`);
             const id = l.slice(3, 8).trim(), last = l.slice(8, 28).trim(), first = l.slice(28, 48).trim(), nick = l.slice(48, 68).trim();
             const fn = nick || first;
             athletes[team + "|" + id] = { name: `${fn} ${last}`.trim(), firstName: fn, lastName: last, team, gender: l.charAt(2) === "F" ? "Girls" : "Boys",
-              dob: mdY(l.slice(88, 96)), age: +l.slice(96, 99) || null };
+              dob: mdY(l.slice(88, 96)), age: +l.slice(96, 99) || null,
+              legalFirst: first, middle: l.slice(68, 69).trim(), pref: nick, usaId: l.slice(69, 83).trim(),
+              schoolYear: l.slice(99, 101).trim(), citizen: l.slice(112, 115).trim() };
           } else if (rec === "E1") {
             const a = athletes[team + "|" + l.slice(3, 8).trim()];
             const stroke = HY3_STROKES[l.charAt(21)];

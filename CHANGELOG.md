@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-18: swimmer details like Meet Manager and Team Manager
+
+Side branch only; not live.
+
+- **Roster:** each swimmer is a row with a shape for girl (pink circle) or boy (blue square) and their age inside, their group's colour dot, and a green "USA ID" or red "No USA ID" badge. A search box and group chips (plus "No USA ID") narrow the list. The header counts who still needs a USA ID.
+- **Swimmer page:** tap a swimmer for four colour cards that open and close from a round button that stays put: Name (legal first, middle initial, last, goes by), Swimmer (girl or boy, birthday, age worked out), USA Swimming (USA ID with a Build ID button, citizen, active or inactive, meet status), Team (group, subgroup, date started, school year, second club). No family or health fields.
+- **Build ID:** makes Team Manager's old-style 14-character ID from the birthday and name (MMDDYY, 3 letters of the legal first name, middle initial or *, 4 letters of the last name).
+- **From Team Manager:** a .hy3 import now also reads the legal first name, middle initial, goes-by name, USA ID, school year and citizen, and fills blanks for swimmers already on the roster.
+- **Who sees what:** the coach sees everything. When the coach enters a meet, the host gets the name, girl or boy, birthday, USA ID and school year for the meet files. Group, start date, status and second club stay with the coach. Other coaches and parents still see only name, age, team and times.
+- **Results file:** the Hy-Tek .cl2 results file now has the legal name with middle initial, the USA ID, and a D3 line with the USA ID and goes-by name.
+- **Older rosters:** rows saved with only a name, girl or boy and birthday open with the name split into first and last.
+- **Database rules:** no change needed. The coach roster is readable only by its coach, and entries sent to a host have no field checks.
+- **Tests:** 8 new checks in tests/hytek (25 pass).
+
 ## 2026-12-18: team codes are 4 letters
 
 Live on swimmeet.studio Dec 18, 2026.
