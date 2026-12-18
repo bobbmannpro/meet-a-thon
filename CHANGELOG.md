@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-18: phone back button goes back inside the app (app 1.4)
+
+Not live yet: the page change waits on a yes, and app 1.4 is a new install file.
+
+- **Back button:** in the Swim Meet Studio Android app, the phone's back button now closes an open panel first (tips, how-to video, meet-day changes, ready-made meets, add event, live panel, role picker and the rest), then goes back one page (host tabs, profile and admin, coach pages, invite steps, Create account to Sign in). It only leaves the app from the first page.
+- **How:** the page keeps a list of what's open and which pages you came through (`window.swimmeetBack`). The app asks the page first and leaves only when the page says there is nothing to go back to. Tapping a page's own home button clears the list, so back never jumps forward again.
+- **Website:** nothing changes for people using swimmeet.studio in a browser.
+- **App:** version 1.4 (versionCode 6). The old app on the new page, or the new app on the old page, behaves as before.
+- **Tests:** 16 hook checks with React (pages, panels, coach pages, role change with no loop). New emulator checks: back goes from Create account to Sign in, and back from the first page leaves the app.
+
 ## 2026-12-18: one team, and a team code you can change
 
 Live on swimmeet.studio Dec 18, 2026.

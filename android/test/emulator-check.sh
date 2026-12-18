@@ -159,6 +159,19 @@ if signin_check "$PKG" test "$SITE"; then
       adb logcat -d -s Swimmeet:V SwimmeetWeb:V | tr -d '\r' | tail -n 15 | sed 's/^/    /' >> "$SUM"
     else pass "test: page is not stuck on Please wait after two quick Google taps"; shot 5b-google-two-taps; fi
   else fail "test: found the Continue with Google button"; fi
+  # Phone back button (Dec 18): back goes back one page inside the app, and leaves only from the first page.
+  on_top() { adb shell dumpsys activity activities | tr -d '\r' | grep -m1 "topResumedActivity\|mResumedActivity" | grep -q "$PKG"; }
+  screen_has() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb exec-out cat /sdcard/ui.xml | grep -q "$1"; }
+  if tap_wait "Create account" 15 && sleep 3 && screen_has "First name"; then
+    shot 7a-create-account
+    adb shell input keyevent KEYCODE_BACK; sleep 3
+    if on_top && ! screen_has "First name"; then pass "test: back goes from Create account to Sign in inside the app"; shot 7b-back-to-sign-in
+    else fail "test: back goes from Create account to Sign in inside the app"; shot 7b-back-wrong
+      note "  on top: $(adb shell dumpsys activity activities | tr -d '\r' | grep -m1 'topResumedActivity\|mResumedActivity')"; fi
+    adb shell input keyevent KEYCODE_BACK; sleep 3
+    if on_top; then fail "test: back from the first page leaves the app"; shot 7c-did-not-leave
+    else pass "test: back from the first page leaves the app"; fi
+  else fail "test: found Create account to test the back button"; fi
 fi
 # The real app on the live site: Apple's sign-in window opens over the app (needs swimmeet.studio's page with this change).
 if signin_check studio.swimmeet.app live ""; then

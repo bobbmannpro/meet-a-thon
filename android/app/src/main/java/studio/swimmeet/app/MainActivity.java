@@ -519,11 +519,23 @@ public class MainActivity extends Activity {
         chooserCallback = null;
     }
 
+    // Back: a sign-in window closes first. Then the page gets the first say
+    // (window.swimmeetBack closes a sheet or goes back one page in the app).
+    // Only when the page has nothing to go back to does the app leave.
+    private boolean backAsking;
+
     @Override
     public void onBackPressed() {
-        if (authSheet != null) { if (authView != null && authView.canGoBack()) authView.goBack(); else closeAuthSheet(true); }
-        else if (web != null && web.canGoBack()) web.goBack();
-        else super.onBackPressed();
+        if (authSheet != null) { if (authView != null && authView.canGoBack()) authView.goBack(); else closeAuthSheet(true); return; }
+        if (web == null) { super.onBackPressed(); return; }
+        if (backAsking) return;
+        backAsking = true;
+        web.evaluateJavascript("(function(){try{return !!(window.swimmeetBack&&window.swimmeetBack());}catch(e){return false;}})()", r -> {
+            backAsking = false;
+            if ("true".equals(r)) return;
+            if (web.canGoBack()) web.goBack();
+            else super.onBackPressed();
+        });
     }
 
     @Override

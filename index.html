@@ -307,6 +307,54 @@
     <script type="text/babel" data-presets="react-classic">
       const { useState, useEffect, useRef, useCallback } = React;
 
+      // Phone back button (Swim Meet Studio app): the app asks window.swimmeetBack() first.
+      // It closes the newest open sheet or panel, or goes back one page, and answers
+      // false when there is nothing left to go back to, so the app can leave.
+      const SWIM_BACK = [];
+      window.swimmeetBack = () => {
+        while (SWIM_BACK.length) {
+          const e = SWIM_BACK.pop();
+          try { if (e.fn() !== false) return true; } catch (_) {}
+        }
+        return false;
+      };
+      // An open sheet or panel: back closes it.
+      function useBackClose(open, close) {
+        const ref = useRef(close); ref.current = close;
+        useEffect(() => {
+          if (!open) return;
+          const e = { fn: () => ref.current() };
+          SWIM_BACK.push(e);
+          return () => { const i = SWIM_BACK.indexOf(e); if (i >= 0) SWIM_BACK.splice(i, 1); };
+        }, [!!open]);
+      }
+      // A page state: back returns to the page before. Coming back to a page that is
+      // already in the trail drops the pages after it, and the home page clears the
+      // trail, so back from home goes to whatever holds this one (or leaves the app).
+      function useBackPages(value, setValue, home) {
+        const trail = useRef([]);          // { value, key, e }
+        const last = useRef(value), going = useRef(false), setRef = useRef(setValue);
+        setRef.current = setValue;
+        const key = JSON.stringify(value), homeKey = JSON.stringify(home);
+        const drop = from => trail.current.splice(from).forEach(t => { const i = SWIM_BACK.indexOf(t.e); if (i >= 0) SWIM_BACK.splice(i, 1); });
+        useEffect(() => {
+          const prevKey = JSON.stringify(last.current);
+          if (going.current) { going.current = false; last.current = value; return; }
+          if (home !== undefined && key === homeKey) drop(0);
+          else if (prevKey !== key) {
+            const k = trail.current.findIndex(t => t.key === key);
+            if (k >= 0) drop(k);
+            else {
+              const t = { value: last.current, key: prevKey };
+              t.e = { fn: () => { const i = trail.current.indexOf(t); if (i >= 0) trail.current.splice(i); if (t.key === JSON.stringify(last.current)) return false; going.current = true; setRef.current(t.value); } };
+              trail.current.push(t); SWIM_BACK.push(t.e);
+            }
+          }
+          last.current = value;
+        }, [key, homeKey]);
+        useEffect(() => () => drop(0), []);
+      }
+
       // Run is the final segment — logging it ends the race for that athlete
       const SEGMENTS   = ["Swim", "T1", "Bike", "T2", "Run"];
       // Sunlight tokens for inline styles — the same values as the --tm-* custom
@@ -3131,9 +3179,12 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         const [msg, setMsg] = useState(null);
         const [justSent, setJustSent] = useState([]);           // codes sent this visit: show their Email buttons
         const [remindOpen, setRemindOpen] = useState(false);
+        useBackClose(remindOpen, () => setRemindOpen(false));
         const [confirmFinal, setConfirmFinal] = useState(false);
+        useBackClose(confirmFinal, () => setConfirmFinal(false));
         const [copied, setCopied] = useState(null);
         const [step, setStep] = useState(1);
+        useBackPages(step, setStep, 1);
         const guided = mode === "guided";
         const input = { width: "100%", background: "#FFFFFF", border: `2px solid ${TM.line}`, borderRadius: 12, padding: "10px 12px", color: TM.ink, fontSize: 16, boxSizing: "border-box", minHeight: 48 };
         const now = Date.now();
@@ -3951,6 +4002,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
       function swimShowTips(tips) { try { window.dispatchEvent(new CustomEvent("swim-tips", { detail: tips })); } catch (_) {} }
       function SwimTipHost() {
         const [tips, setTips] = useState(null);
+        useBackClose(tips, () => setTips(null));
         const [i, setI] = useState(0);
         const [box, setBox] = useState(null);
         useEffect(() => {
@@ -4244,6 +4296,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         const [invs, setInvs] = useState({});                 // inviteId → record
         const [pubs, setPubs] = useState({});                 // meetUid → published meet
         const [page, setPage] = useState({ kind: "home" });
+        useBackPages(page, setPage, { kind: "home" });
         const [form, setForm] = useState({ name: "", color: SWIM_TEAM_COLORS[0], code: "", codeEdited: false });
         const [avail, setAvail] = useState({ s: null, opts: [] });   // team code check: null, looking, free, taken, error
         const [busy, setBusy] = useState(false);
@@ -4870,6 +4923,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
       // page to read or print, scratches and "ask to add".
       function SwimCoachMeetDay({ id, inv, pub, roster, onEntries }) {
         const [view, setView] = useState("team");
+        useBackPages(view, setView, "team");
         const [add, setAdd] = useState(null);                  // { name, eventNum, seed }
         const [err, setErr] = useState(null);
         const meet = pub && pub.meet ? swimMeetFromPub(pub) : null;
@@ -6452,6 +6506,7 @@ ${html}</body></html>`);
         const [currentUser, setCurrentUser] = useState(null);
         const [authLoading, setAuthLoading] = useState(true);
         const [authMode, setAuthMode] = useState("login");
+        useBackPages(authMode, setAuthMode, "login");
         const [authEmail, setAuthEmail] = useState("");
         const [authPassword, setAuthPassword] = useState("");
         const [authFirstName, setAuthFirstName] = useState("");
@@ -9008,6 +9063,19 @@ ${html}</body></html>`);
           <SwimAppFilesBar got={appFiles} where={where} role={effectiveRole}
             onHost={() => chooseRole("host")} onDismiss={() => setAppFiles(null)} />
         );
+
+        // Phone back button: pages and open panels, newest first.
+        useBackPages(view, setView, roleLanding(effectiveRole));
+        useBackPages(swimView, setSwimView, "home");
+        useBackClose(coachMode, () => setCoachMode(false));
+        useBackClose(rolePickerOpen && effectiveRole, () => setRolePickerOpen(false));
+        useBackClose(videoOpen, () => setVideoOpen(null));
+        useBackClose(swimDayOpen, () => setSwimDayOpen(null));
+        useBackClose(swimTplOpen, () => setSwimTplOpen(false));
+        useBackClose(swimAddEventOpen, () => setSwimAddEventOpen(false));
+        useBackClose(swimLiveOpen, () => setSwimLiveOpen(false));
+        useBackClose(swimWatchChooserOpen, () => setSwimWatchChooserOpen(false));
+        useBackClose(swimShowSaveBefore, () => setSwimShowSaveBefore(false));
 
         // A coach's invite link: their own page, no sign-in and no role picker.
         const inviteParam = linkParams.get("invite");

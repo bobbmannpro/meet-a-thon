@@ -11,8 +11,8 @@ android {
         minSdk 29          // Android 10+: saving to Downloads needs no storage permission
         targetSdk 35
         // Bump versionCode for every Android change (Play refuses a repeat).
-        versionCode 5
-        versionName '1.3'
+        versionCode 6
+        versionName '1.4'
         buildConfigField 'String', 'START_URL', '"https://swimmeet.studio/"'
         // Continue with Google / Apple (shared Firebase project "timeathon").
         // Web client ID that Firebase's Google sign-in uses: Android hands the page an
