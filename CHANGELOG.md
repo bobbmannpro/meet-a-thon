@@ -2,7 +2,7 @@
 
 ## 2026-12-18: one team, and a team code you can change
 
-On the test copy only (branch claude/project-thread-krs5vd). Not live yet.
+Live on swimmeet.studio Dec 18, 2026.
 
 - **One team:** when a team in Swim teams has the same code or name as the coach's own team, a gold card shows both badges ("Cooper Cyclones is in two places") with a "Join into one team" button. Joining links them: same swimmer twice is kept once, and blanks fill in both ways (USA ID, group and the rest from the roster; swimmers only in Swim teams go onto the roster). Times stay with each swimmer.
 - **After joining:** the team sits at the top of Swim teams in green with "★ Your team". Roster edits show in Swim teams, edits in Swim teams go onto the roster, and a swimmer the coach takes off the roster leaves Swim teams unless they have times (then they stay, marked as left).
