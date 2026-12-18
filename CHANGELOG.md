@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-18: step guide and picture how-to (walkthrough mockups 1, 2 and 3)
+
+Side branch only; not live.
+
+- **Host step guide:** on the Meets tab, under Continue, one card shows the meet's next step. A 6-color ring fills as steps finish, and a row of step circles (Events, Invite, Seeding, Print, Race, Results) gets a green tick when each is done. Tap a done circle to see that step again. The big button goes to the right page (Setup step 3, the invite walkthrough, Setup step 5's print buttons, Race, Results).
+- **Steps read the meet itself:** events added, invites sent, teams in and heats seeded, a sheet printed (or "No paper this time"), every event swum, and results sent to coaches (or opened, when no coach is in the app). Meet day shows lane timers joined, heats seeded and adds waiting.
+- **Show me:** dims the screen and puts a yellow box around the real button, with "Tip 1 of 2", "Got it" and "Stop tips".
+- **Coach step guide:** on the coach home, the same card for the next meet: Team, Accept (with Accept / Can't come right on the card), Swimmers (bar of swimmers with events and a "Due in n days" pill), Meet day (red Scratch and blue Ask to add tiles), Results.
+- **Step guide switch:** top right of the card, stays in place; off hides the steps and is remembered on the device.
+- **How a meet runs:** a picture page with a Host / Coach switch, steps grouped Before the meet, Meet day and After, and Print this page (host and coach side by side). It takes the place of the old how-to video button on the Meets tab; the video is still linked at the bottom. Coaches open it from Your meets.
+- New icons: list, shirt, minus, question.
+
 ## 2026-12-17: meets run inside the app (mockups 1, 2 and 3)
 
 - **Coach side:** a coach sets up their team once (name, color, swimmers) and gets a 5-letter team code to give hosts. Their home shows each meet as a card: a NEW invite with Accept / Decline, then Enter swimmers (picked from their saved list), Meet day and Results.

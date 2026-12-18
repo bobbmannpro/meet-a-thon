@@ -393,6 +393,10 @@
         download: <path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>,
         star: <path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/>,
         mail: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 7 8.5-7"/></>,
+        list: <><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.3"/><circle cx="4.5" cy="12" r="1.3"/><circle cx="4.5" cy="18" r="1.3"/></>,
+        shirt: <path d="M8 3l-5 3 2 5 3-1v11h8V10l3 1 2-5-5-3c-.5 1.8-2 3-4 3s-3.5-1.2-4-3z"/>,
+        minus: <path d="M4 12h16"/>,
+        question: <><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.3a2.8 2.8 0 1 1 3.6 2.7c-.6.2-.9.7-.9 1.3v.9"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/></>,
         link: <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></>,
         calendar: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></>,
         live: <><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M7 7a7 7 0 0 0 0 10M17 7a7 7 0 0 1 0 10M4.2 4.2a11 11 0 0 0 0 15.6M19.8 4.2a11 11 0 0 1 0 15.6"/></>,
@@ -2331,7 +2335,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
             <button onClick={() => { onSeed(); setMsg({ ok: true, text: "Heats and lanes are set from everyone's entries." }); }} disabled={!meet.events.length} style={btn(false)}>🌱 Seed heats from all entries</button>
             {msg && <div role="status" style={{ ...rowStyle(msg.ok ? TM.run : TM.live), fontSize: 15, fontWeight: 700 }}>{msg.ok ? "✓ " : "✕ "}{msg.text}</div>}
             <div style={step}>Print (opens a page to print or save as PDF)</div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <div data-tip="print-row" onClickCapture={e => { if (e.target.closest("button") && !e.target.closest("button").disabled) setMeet(m => (m.printedAt ? m : { ...m, printedAt: Date.now() })); }} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button disabled={!seeded} onClick={() => openPrintout(`${meet.meetName || "Swim Meet"} — Heat sheet`, meetSubtitle(meet), heatSheetHtml(meet))} style={{ ...btn(false), flex: "1 1 45%", opacity: seeded ? 1 : 0.5 }}>Heat sheet</button>
               <button onClick={() => openPrintout(`${meet.meetName || "Swim Meet"} — Psych sheet`, meetSubtitle(meet), psychSheetHtml(meet))} style={{ ...btn(false), flex: "1 1 45%" }}>Psych sheet</button>
               <button disabled={!seeded} onClick={() => openPrintout(`${meet.meetName || "Swim Meet"} — Lane timer sheets`, meetSubtitle(meet), laneSheetsHtml(meet))} style={{ ...btn(false), flex: "1 1 45%", opacity: seeded ? 1 : 0.5 }}>Lane timer sheets</button>
@@ -3307,7 +3311,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         return (
           <div style={{ paddingBottom: 30 }}>
             {head}
-            <div aria-label={`Step ${step} of 4`} style={{ display: "flex", gap: 6, marginTop: 4 }}>
+            <div data-tip="inv-steps" aria-label={`Step ${step} of 4`} style={{ display: "flex", gap: 6, marginTop: 4 }}>
               {STEPS.map(s => (
                 <button key={s.n} onClick={() => setStep(s.n)} aria-label={`Step ${s.n}`}
                   style={{ flex: 1, height: 30, minHeight: 30, border: "none", padding: 0, cursor: "pointer", background: "transparent", display: "flex", alignItems: "center" }}>
@@ -3316,7 +3320,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
             </div>
             {cur.part}
             {coachPic}
-            <div style={{ display: "flex", gap: 8, marginTop: 18 }}>
+            <div data-tip="inv-next" style={{ display: "flex", gap: 8, marginTop: 18 }}>
               <button onClick={() => setStep(s => Math.max(1, s - 1))} disabled={step === 1}
                 style={{ ...btnStyle(TM.ink, true), flex: 1, minHeight: 56, gap: 6, opacity: step === 1 ? 0.4 : 1 }}>
                 <span aria-hidden="true" style={{ display: "inline-flex", transform: "scaleX(-1)" }}><PdIcon name="arrow" size={18} width={2.8} /></span>Back</button>
@@ -3725,6 +3729,305 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
       }
 
       // ── Coach side: my team, the meets I'm invited to, meet day, results ──
+      // ── Step guide (Dec 18, 2026): one card with the next step, a coloured ring and
+      // a row of step circles. Used on the host Meets tab and the coach home. The
+      // "Step guide" switch sits in the card's top right and never moves.
+      const SWIM_GUIDE_KEY = "swim-step-guide";
+      function useSwimStepGuide() {
+        const [on, setOn] = useState(() => { try { return localStorage.getItem(SWIM_GUIDE_KEY) !== "off"; } catch (_) { return true; } });
+        const set = v => { setOn(v); try { localStorage.setItem(SWIM_GUIDE_KEY, v ? "on" : "off"); } catch (_) {} };
+        return [on, set];
+      }
+      // "Show me": dims the screen and rings the real spot in yellow, one tip at a time.
+      // Any screen can ask with swimShowTips([{ sel, text }]); SwimTipHost draws it.
+      function swimShowTips(tips) { try { window.dispatchEvent(new CustomEvent("swim-tips", { detail: tips })); } catch (_) {} }
+      function SwimTipHost() {
+        const [tips, setTips] = useState(null);
+        const [i, setI] = useState(0);
+        const [box, setBox] = useState(null);
+        useEffect(() => {
+          const fn = e => { setTips(e.detail && e.detail.length ? e.detail : null); setI(0); setBox(null); };
+          window.addEventListener("swim-tips", fn);
+          return () => window.removeEventListener("swim-tips", fn);
+        }, []);
+        const tip = tips && tips[i];
+        useEffect(() => {
+          if (!tip) return;
+          let tries = 0, t1 = null, alive = true;
+          const measure = () => {
+            const el = tip.sel && document.querySelector(tip.sel); if (!el || !alive) return;
+            const r = el.getBoundingClientRect(); setBox({ x: r.left, y: r.top, w: r.width, h: Math.min(r.height, window.innerHeight * 0.4) });
+          };
+          const find = () => {
+            if (!alive) return;
+            const el = tip.sel && document.querySelector(tip.sel);
+            if (el) { const tall = el.getBoundingClientRect().height > window.innerHeight * 0.45;
+              if (tall) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 90, behavior: "smooth" }); else el.scrollIntoView({ block: "center", behavior: "smooth" });
+              t1 = setTimeout(measure, 450); }
+            else if (tries++ < 12) t1 = setTimeout(find, 120);
+          };
+          setBox(null); find();
+          window.addEventListener("resize", measure); window.addEventListener("scroll", measure, true);
+          return () => { alive = false; clearTimeout(t1); window.removeEventListener("resize", measure); window.removeEventListener("scroll", measure, true); };
+        }, [tips, i]);
+        if (!tip) return null;
+        const close = () => setTips(null);
+        const next = () => (i + 1 < tips.length ? setI(i + 1) : close());
+        const vh = window.innerHeight, vw = window.innerWidth, pad = 6, bh = 190;
+        const bw = Math.min(340, vw - 24);
+        let top, left;
+        if (box) {
+          const below = box.y + box.h + pad + 12;
+          top = below + bh < vh ? below : Math.max(12, box.y - pad - 12 - bh);
+          left = Math.min(Math.max(12, box.x + box.w / 2 - bw / 2), vw - bw - 12);
+        } else { top = Math.max(12, vh / 2 - bh / 2); left = (vw - bw) / 2; }
+        return (
+          <div role="dialog" aria-label={`Tip ${i + 1} of ${tips.length}`} style={{ position: "fixed", inset: 0, zIndex: 9000 }}>
+            {box
+              ? <div aria-hidden="true" style={{ position: "fixed", left: box.x - pad, top: box.y - pad, width: box.w + pad * 2, height: box.h + pad * 2, borderRadius: 14,
+                  border: "4px solid #FFD43B", boxShadow: "0 0 0 9999px rgba(10,22,38,0.62)", pointerEvents: "none", transition: "all 200ms" }} />
+              : <div aria-hidden="true" style={{ position: "fixed", inset: 0, background: "rgba(10,22,38,0.62)" }} />}
+            <div style={{ position: "fixed", top, left, width: bw, background: "#0A1626", color: "#FFFFFF", borderRadius: 16, padding: "10px 14px 12px", boxShadow: "0 8px 24px rgba(0,0,0,0.35)", boxSizing: "border-box" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ background: "#FFD43B", color: "#0A1626", borderRadius: 8, padding: "2px 8px", fontSize: 12, fontWeight: 900 }}>Tip {i + 1} of {tips.length}</span>
+                <span style={{ flex: 1 }} />
+                <button onClick={close} style={{ background: "none", border: "none", color: "#BFD0DD", fontSize: 14, fontWeight: 800, minHeight: 40, padding: "0 4px", cursor: "pointer" }}>Stop tips</button>
+              </div>
+              <div style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.35, margin: "6px 0 12px" }}>{tip.text}</div>
+              <button onClick={next} style={{ width: "100%", minHeight: 48, borderRadius: 12, border: "none", background: "#FFD43B", color: "#0A1626", fontSize: 17, fontWeight: 900, cursor: "pointer" }}>
+                {i + 1 < tips.length ? "Got it, next tip" : "Got it"}</button>
+            </div>
+          </div>
+        );
+      }
+      // The ring: one coloured piece per step, grey until that step is done.
+      function SwimStepRing({ steps, size = 62, allDone }) {
+        const n = steps.length, h = size / 2, r = h - 6, c = 2 * Math.PI * r, seg = c / n, gap = n > 1 ? 5 : 0;
+        const nDone = steps.filter(s => s.done).length;
+        return (
+          <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true" style={{ flex: "none" }}>
+            {steps.map((s, k) => <circle key={k} cx={h} cy={h} r={r} fill="none" stroke={s.done ? s.color : PD.soft} strokeWidth="8"
+              strokeDasharray={`${Math.max(1, seg - gap)} ${c}`} strokeDashoffset={-k * seg} transform={`rotate(-90 ${h} ${h})`} />)}
+            {allDone
+              ? <svg x={h - 13} y={h - 13} width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#B7791F" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">{PD_ICONS.trophy}</svg>
+              : <text x={h} y={h + 5} textAnchor="middle" fontSize="15" fontWeight="900" fill={TM.ink}>{nDone}/{n}</text>}
+          </svg>
+        );
+      }
+      // A row of step circles: done ones get a green tick, the next one a ring,
+      // later ones stay grey. Tap a done circle to go back to that step.
+      function SwimStepDots({ steps, cur, shown, onPick }) {
+        return (
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 2, marginTop: 12 }}>
+            {steps.map((s, k) => {
+              const isCur = k === cur, lit = s.done || isCur, can = lit;
+              return (
+                <button key={s.key} onClick={() => can && onPick(k)} disabled={!can} aria-pressed={k === shown}
+                  aria-label={`Step ${k + 1}, ${s.label}${s.done ? ", done" : isCur ? ", next" : ", later"}`}
+                  style={{ flex: 1, minWidth: 0, background: "none", border: "none", padding: "4px 0", cursor: can ? "pointer" : "default", display: "flex", flexDirection: "column", alignItems: "center", gap: 5, color: TM.ink }}>
+                  <span style={{ position: "relative", width: 42, height: 42, borderRadius: "50%", background: lit ? s.color : PD.soft, color: lit ? "#FFFFFF" : PD.sub,
+                    display: "flex", alignItems: "center", justifyContent: "center", boxShadow: k === shown ? `0 0 0 3px #FFFFFF, 0 0 0 6px ${s.color}` : "none" }}>
+                    <PdIcon name={s.icon} size={21} />
+                    {s.done && <span style={{ position: "absolute", right: -5, bottom: -5, width: 20, height: 20, borderRadius: "50%", background: TM.run, border: "2px solid #FFFFFF", color: "#FFFFFF",
+                      display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name="check" size={12} width={3.6} /></span>}
+                  </span>
+                  <span style={{ fontSize: 11.5, fontWeight: 900, color: lit ? TM.ink : PD.sub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{s.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        );
+      }
+      // The whole card. steps: [{ key, label, color, icon, done, title, detail, extra,
+      // main, onMain, tips, onShow, alt: { label, go } }]. doneView shows once every step is done.
+      function SwimGuideCard({ steps, title, sub, doneView }) {
+        const [on, setOn] = useSwimStepGuide();
+        const [pick, setPick] = useState(null);
+        const first = steps.findIndex(s => !s.done);
+        const allDone = first < 0;
+        const cur = allDone ? steps.length : first;
+        const shown = pick != null && pick !== cur && steps[pick] && steps[pick].done ? pick : (allDone ? null : cur);
+        const s = shown != null ? steps[shown] : null;
+        return (
+          <div data-tip="guide" style={{ ...PD_CARD, padding: "12px 12px 14px", borderColor: allDone ? PD.gold : (s ? s.color : TM.line) }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <SwimStepRing steps={steps} allDone={allDone} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 900, fontSize: 18, lineHeight: 1.15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: PD.sub, marginTop: 2 }}>{on ? sub : "Step guide is off"}</div>
+              </div>
+              <button role="switch" aria-checked={on} aria-label="Step guide" onClick={() => setOn(!on)}
+                style={{ flex: "none", background: "none", border: "none", padding: "2px 0", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 3, color: PD.sub }}>
+                <span aria-hidden="true" style={{ width: 52, height: 30, borderRadius: 15, background: on ? TM.run : PD.line, position: "relative", transition: "background 150ms" }}>
+                  <span style={{ position: "absolute", top: 3, left: on ? 25 : 3, width: 24, height: 24, borderRadius: "50%", background: "#FFFFFF", transition: "left 150ms", boxShadow: "0 1px 3px rgba(0,0,0,0.25)" }} />
+                </span>
+                <span style={{ fontSize: 11, fontWeight: 900 }}>Guide</span>
+              </button>
+            </div>
+            {on && <>
+              <SwimStepDots steps={steps} cur={cur} shown={shown} onPick={k => setPick(k === cur ? null : k)} />
+              {s ? (
+                <div style={{ marginTop: 12, background: s.color, color: "#FFFFFF", borderRadius: 14, padding: "12px 14px 14px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <span aria-hidden="true" style={{ width: 46, height: 46, borderRadius: 12, background: "rgba(255,255,255,0.2)", flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name={s.icon} size={26} /></span>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: "block", fontSize: 12, fontWeight: 900, letterSpacing: 1, opacity: 0.9 }}>{shown === cur ? "NEXT STEP" : "DONE"} · {shown + 1} OF {steps.length}</span>
+                      <span style={{ display: "block", fontSize: 20, fontWeight: 900, lineHeight: 1.15, marginTop: 2 }}>{s.title}</span>
+                    </span>
+                  </div>
+                  {s.detail && <div style={{ fontSize: 15, fontWeight: 700, marginTop: 8, lineHeight: 1.35 }}>{s.detail}</div>}
+                  {s.extra}
+                  {(s.main || s.tips) && (
+                    <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+                      {s.main && <button onClick={s.onMain} style={{ flex: "1 1 auto", minWidth: 0, minHeight: 52, borderRadius: 12, border: "none", background: "#FFFFFF", color: s.color, fontSize: "clamp(15px, 4.3vw, 17px)", fontWeight: 900, cursor: "pointer",
+                        display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "0 8px", whiteSpace: "nowrap" }}>{s.main}<PdIcon name="arrow" size={18} width={2.8} /></button>}
+                      {s.tips && <button onClick={s.onShow} style={{ flex: "0 0 auto", minHeight: 52, borderRadius: 12, border: "2px solid rgba(255,255,255,0.85)", background: "transparent", color: "#FFFFFF", fontSize: "clamp(14px, 4vw, 16px)", fontWeight: 900, cursor: "pointer",
+                        display: "flex", alignItems: "center", justifyContent: "center", gap: 5, padding: "0 12px", whiteSpace: "nowrap" }}><PdIcon name="eye" size={18} />Show me</button>}
+                    </div>
+                  )}
+                  {s.alt && shown === cur && <button onClick={s.alt.go} style={{ display: "block", margin: "10px auto 0", background: "none", border: "none", color: "#FFFFFF", fontSize: 14, fontWeight: 800, textDecoration: "underline", cursor: "pointer", minHeight: 40 }}>{s.alt.label}</button>}
+                </div>
+              ) : doneView}
+            </>}
+          </div>
+        );
+      }
+      // Small pieces used inside a step card.
+      const swimGuideBar = (n, of, label) => (
+        <div style={{ marginTop: 10 }}>
+          <div style={{ height: 10, borderRadius: 5, background: "rgba(255,255,255,0.3)", overflow: "hidden" }}>
+            <div style={{ height: "100%", width: `${of ? Math.round(100 * Math.min(1, n / of)) : 0}%`, background: "#FFFFFF", borderRadius: 5 }} /></div>
+          {label && <div style={{ fontSize: 13, fontWeight: 800, marginTop: 5 }}>{label}</div>}
+        </div>
+      );
+      const swimGuideTicks = rows => (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10 }}>
+          {rows.map(([ok, text, warn], k) => (
+            <div key={k} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 15, fontWeight: 800 }}>
+              <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: "50%", flex: "none", display: "flex", alignItems: "center", justifyContent: "center",
+                background: ok ? "#FFFFFF" : warn ? PD.gold : "rgba(255,255,255,0.25)", color: ok ? TM.run : TM.ink }}>
+                {ok ? <PdIcon name="check" size={15} width={3.4} /> : warn ? <span style={{ fontSize: 14, fontWeight: 900 }}>!</span> : null}</span>
+              <span>{text}</span>
+            </div>
+          ))}
+        </div>
+      );
+
+      // ── How a meet runs: a picture page for hosts and coaches, on screen or printed ──
+      const SWIM_PIC_ICONS = {
+        mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 7 8.5-7"/>',
+        race: '<circle cx="12" cy="14" r="7.5"/><path d="M12 14V10M10 2.5h4M12 2.5v4M18.5 6.5l1.5-1.5"/>',
+        shirt: '<path d="M8 3l-5 3 2 5 3-1v11h8V10l3 1 2-5-5-3c-.5 1.8-2 3-4 3s-3.5-1.2-4-3z"/>',
+        check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+        close: '<path d="M6 6l12 12M18 6L6 18"/>',
+        minus: '<path d="M4 12h16"/>',
+        plus: '<path d="M12 4v16M4 12h16"/>',
+      };
+      const swimPicIcon = (n, size, color) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="display:block">${SWIM_PIC_ICONS[n]}</svg>`;
+      function swimHowtoPic(kind) {
+        const a = (css, inner = "") => `<div style="position:absolute;${css}">${inner}</div>`;
+        const badge = (x, y, bg, t) => a(`left:${x}px;top:${y}px;width:26px;height:26px;border-radius:50%;background:${bg};color:#fff;font:900 7px Arial;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px #04613F`, t);
+        const podium = a("bottom:0;left:54px;width:40px;height:58px;background:#D4A00F;border-radius:6px 6px 0 0;color:#fff;font:900 16px Arial;text-align:center;padding-top:4px;box-sizing:border-box", "1")
+          + a("bottom:0;left:12px;width:40px;height:42px;background:#9AA6B2;border-radius:6px 6px 0 0;color:#fff;font:900 16px Arial;text-align:center;padding-top:4px;box-sizing:border-box", "2")
+          + a("bottom:0;left:96px;width:40px;height:30px;background:#B5651D;border-radius:6px 6px 0 0;color:#fff;font:900 16px Arial;text-align:center;padding-top:4px;box-sizing:border-box", "3");
+        const sheet = (x, y) => a(`left:${x}px;top:${y}px;width:60px;height:72px;border-radius:5px;background:#fff;border:2px solid #6B3FD1;box-sizing:border-box`,
+          '<div style="margin:8px 6px;height:5px;background:#6B3FD1;border-radius:3px"></div><div style="margin:4px 6px;height:4px;background:#BFD0DD"></div><div style="margin:4px 6px;height:4px;background:#BFD0DD"></div>');
+        const phone = (x, y) => a(`left:${x}px;top:${y}px;width:15px;height:28px;border-radius:4px;background:#0A1626;padding:3px;box-sizing:border-box`, '<div style="height:16px;border-radius:2px;background:#04613F"></div>');
+        const row = (y, chips) => a(`left:10px;right:10px;top:${y}px;display:flex;gap:4px;align-items:center`,
+          '<div style="width:20px;height:20px;border-radius:50%;background:#7B3FC4"></div>' + chips.map(c => `<div style="width:22px;height:14px;border-radius:7px;background:${c}"></div>`).join(""));
+        let inner = "";
+        if (kind === "events") inner = ["#0A64B0", "#0E8A7A", "#E8590C", "#6B3FD1"].map((c, k) => a(`left:12px;right:12px;top:${10 + k * 21}px;height:15px;border-radius:5px;background:${c}`)).join("");
+        else if (kind === "invite") inner = a("left:14px;top:16px", swimPicIcon("mail", 60, "#01386B")) + badge(86, 12, "#E8590C", "SHRK") + badge(114, 12, "#D4A00F", "OTTR") + badge(86, 42, "#4C8FDA", "RAYS") + badge(114, 42, "#7B3FC4", "CYCL");
+        else if (kind === "seed") inner = [30, 46, 68, 72, 52, 34].map((h, k) => a(`bottom:14px;left:${12 + k * 22}px;width:16px;height:${h}px;border-radius:5px 5px 0 0;background:${k === 2 || k === 3 ? "#E8590C" : "#F4A97A"}`)
+          + a(`bottom:1px;left:${12 + k * 22}px;width:16px;text-align:center;font:900 9px Arial;color:#0A1626`, String(k + 1))).join("");
+        else if (kind === "print") inner = sheet(30, 8) + sheet(46, 14) + sheet(62, 20);
+        else if (kind === "race") inner = a("left:12px;top:16px", swimPicIcon("race", 60, "#04613F")) + [86, 105, 124].map(x => phone(x, 16) + phone(x, 52)).join("");
+        else if (kind === "podium") inner = podium;
+        else if (kind === "team") inner = a("left:12px;top:18px", swimPicIcon("shirt", 56, "#0E8A7A")) + a("left:74px;top:32px;border:2px dashed #0E8A7A;border-radius:8px;padding:5px 5px;font:900 13px Arial;letter-spacing:.5px;background:#fff;color:#0A1626", "CODE");
+        else if (kind === "accept") inner = a("left:12px;right:12px;top:10px;height:34px;border-radius:8px;background:#01386B;color:#fff;font:900 13px Arial;padding:9px 8px;box-sizing:border-box", "Winter Splash")
+          + a("left:12px;top:52px;width:58px;height:34px;border-radius:8px;background:#04613F;display:flex;align-items:center;justify-content:center", swimPicIcon("check", 24, "#fff"))
+          + a("right:12px;top:52px;width:58px;height:34px;border-radius:8px;background:#fff;border:2px solid #BFD0DD;box-sizing:border-box;display:flex;align-items:center;justify-content:center", swimPicIcon("close", 20, "#0A1626"));
+        else if (kind === "swimmers") inner = row(10, ["#0A64B0", "#E8590C"]) + row(38, ["#0E8A7A", "#0A64B0", "#6B3FD1"]) + row(66, ["#E8590C"]);
+        else if (kind === "day") inner = a("left:14px;top:18px;width:56px;height:56px;border-radius:14px;background:#D0021B;display:flex;align-items:center;justify-content:center", swimPicIcon("minus", 32, "#fff"))
+          + a("right:14px;top:18px;width:56px;height:56px;border-radius:14px;background:#0A64B0;display:flex;align-items:center;justify-content:center", swimPicIcon("plus", 32, "#fff"));
+        return `<div style="width:150px;height:96px;border-radius:12px;background:#F2F6F9;border:2px solid #D7E4EE;position:relative;overflow:hidden;flex:none;box-sizing:border-box">${inner}</div>`;
+      }
+      const SWIM_HOWTO = {
+        host: { title: "Running a meet (host)", color: "#01386B", icon: "race", steps: [
+          { band: "before", color: "#0A64B0", icon: "list", title: "Add your events", text: "Pick a ready-made list or tap Add event. Drag the grip to change the order.", pic: "events" },
+          { color: "#01386B", icon: "mail", title: "Invite teams", text: "Add each team by its team code. Coaches get the invite in the app.", pic: "invite" },
+          { color: "#E8590C", icon: "seed", title: "Check entries and seeding", text: "The ring fills as teams turn in. Seed all puts the fastest swimmers in the middle lanes.", pic: "seed" },
+          { color: "#6B3FD1", icon: "print", title: "Print the sheets", text: "Program, psych sheet, lane sheets and team lists, or share them on phones.", pic: "print" },
+          { band: "day", color: "#04613F", icon: "race", title: "Run the meet", text: "Lane timers join with the meet code. Press START; the next heat comes up by itself.", pic: "race" },
+          { band: "after", color: "#B7791F", icon: "trophy", title: "Send results", text: "One tap sends results to every coach. Print labels or save a Hy-Tek file.", pic: "podium" },
+        ] },
+        coach: { title: "Bringing a team (coach)", color: "#0E8A7A", icon: "shirt", steps: [
+          { band: "before", color: "#0E8A7A", icon: "shirt", title: "Set up your team", text: "Name, color and swimmers, once. Give hosts your team code.", pic: "team" },
+          { color: "#01386B", icon: "mail", title: "Accept the invite", text: "The invite shows the meet, the date and when entries are due.", pic: "accept" },
+          { color: "#0A64B0", icon: "people", title: "Enter swimmers", text: "Tap events for each swimmer before the due date, then press Submit.", pic: "swimmers" },
+          { band: "day", color: "#04613F", icon: "race", title: "Meet day", text: "See your lanes. Scratch goes in at once; Ask to add waits for the host.", pic: "day" },
+          { band: "after", color: "#B7791F", icon: "trophy", title: "Get results", text: "Places and times for the meet, plus labels and a Hy-Tek file.", pic: "podium" },
+        ] },
+      };
+      const SWIM_HOWTO_BANDS = { before: ["Before the meet", "#01386B"], day: ["Meet day", "#04613F"], after: ["After", "#B7791F"] };
+      function swimHowtoPrintHtml() {
+        const col = who => {
+          const g = SWIM_HOWTO[who];
+          return `<div style="flex:1;min-width:0"><div style="font:900 20px Arial;margin-bottom:4px;color:${g.color}">${escHtml(g.title)}</div>` + g.steps.map((s, k) =>
+            (s.band ? `<div style="margin-top:12px;font:900 11px Arial;letter-spacing:.8px;color:${SWIM_HOWTO_BANDS[s.band][1]};border-bottom:3px solid ${SWIM_HOWTO_BANDS[s.band][1]};padding-bottom:3px;text-transform:uppercase">${SWIM_HOWTO_BANDS[s.band][0]}</div>` : "")
+            + `<div style="display:flex;gap:10px;margin-top:9px;align-items:center;break-inside:avoid"><div style="width:38px;height:38px;border-radius:50%;background:${s.color};color:#fff;font:900 19px Arial;display:flex;align-items:center;justify-content:center;flex:none">${k + 1}</div>`
+            + swimHowtoPic(s.pic) + `<div style="flex:1;min-width:0"><b style="font-size:16px">${escHtml(s.title)}</b><div style="font-size:13px;color:#34465A;margin-top:3px">${escHtml(s.text)}</div></div></div>`).join("") + `</div>`;
+        };
+        return `<style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}@media(max-width:700px){.howcols{flex-direction:column}}</style>`
+          + `<div class="howcols" style="display:flex;gap:28px;align-items:flex-start">${col("host")}<div style="width:2px;align-self:stretch;background:#D7E4EE"></div>${col("coach")}</div>`
+          + `<div style="margin-top:16px;background:#F2F6F9;border-radius:12px;padding:10px 14px;font-size:14px;color:#34465A">Stuck on a step? Tap <b>Show me</b> on its card in the app and it points at the right spot.</div>`;
+      }
+      function SwimHowToPage({ start = "host", onBack, onVideo }) {
+        const [who, setWho] = useState(start);
+        const [wide, setWide] = useState(() => window.innerWidth >= 760);
+        useEffect(() => { const fn = () => setWide(window.innerWidth >= 760); window.addEventListener("resize", fn); return () => window.removeEventListener("resize", fn); }, []);
+        const g = SWIM_HOWTO[who];
+        const segBtn = (k, label, color) => (
+          <button key={k} role="tab" aria-selected={who === k} onClick={() => setWho(k)}
+            style={{ flex: 1, minHeight: 48, borderRadius: 11, border: "none", cursor: "pointer", fontSize: 17, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+              background: who === k ? color : "transparent", color: who === k ? "#FFFFFF" : PD.sub }}>
+            <PdIcon name={SWIM_HOWTO[k].icon} size={20} />{label}</button>
+        );
+        return (
+          <div style={{ paddingBottom: 30 }}>
+            {onBack && <button onClick={onBack} style={{ ...btnStyle(TM.ink, true), minHeight: 44, marginBottom: 10 }}>← Back</button>}
+            <div style={{ fontWeight: 900, fontSize: 26, lineHeight: 1.1 }}>How a meet <span style={{ color: TM.swim }}>runs</span></div>
+            <div style={{ fontSize: 14, fontWeight: 700, color: PD.sub, marginTop: 4 }}>The same steps show as cards in the app, one at a time.</div>
+            <div role="tablist" style={{ display: "flex", gap: 4, marginTop: 12, background: "#FFFFFF", border: `2px solid ${TM.line}`, borderRadius: 14, padding: 4 }}>
+              {segBtn("host", "Host", "#01386B")}{segBtn("coach", "Coach", "#0E8A7A")}
+            </div>
+            <div style={{ marginTop: 6 }}>
+              {g.steps.map((s, k) => (
+                <div key={who + k}>
+                  {s.band && <div style={{ marginTop: 14, fontSize: 12, fontWeight: 900, letterSpacing: 0.8, color: SWIM_HOWTO_BANDS[s.band][1], borderBottom: `3px solid ${SWIM_HOWTO_BANDS[s.band][1]}`, paddingBottom: 3, textTransform: "uppercase" }}>{SWIM_HOWTO_BANDS[s.band][0]}</div>}
+                  <div style={{ ...PD_CARD, marginTop: 8, padding: 10, display: "flex", alignItems: "center", gap: 10 }}>
+                    <span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: "50%", background: s.color, color: "#FFFFFF", fontSize: 19, fontWeight: 900, flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}>{k + 1}</span>
+                    {wide && <span aria-hidden="true" dangerouslySetInnerHTML={{ __html: swimHowtoPic(s.pic) }} />}
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: "block", fontSize: 17, fontWeight: 900 }}>{s.title}</span>
+                      <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: PD.sub, marginTop: 2, lineHeight: 1.3 }}>{s.text}</span>
+                    </span>
+                    {!wide && <span aria-hidden="true" style={{ width: 44, height: 44, borderRadius: 12, background: s.color, color: "#FFFFFF", flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name={s.icon} size={24} /></span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div style={{ ...PD_CARD, marginTop: 14, background: "#F2F6F9", display: "flex", alignItems: "center", gap: 10 }}>
+              <span aria-hidden="true" style={{ color: TM.swim }}><PdIcon name="question" size={26} /></span>
+              <span style={{ fontSize: 14, fontWeight: 700, color: PD.sub }}>Stuck on a step? Tap <b>Show me</b> on its card and it points at the right spot.</span>
+            </div>
+            <button onClick={() => openPrintout("How a meet runs in swimmeet.studio", "Host on the left, coach on the right.", swimHowtoPrintHtml())}
+              style={{ ...btnStyle(TM.ink, true), width: "100%", minHeight: 54, marginTop: 12, gap: 8, fontSize: 17 }}><PdIcon name="print" size={20} />Print this page</button>
+            {onVideo && <button onClick={onVideo} style={{ display: "block", margin: "12px auto 0", background: "none", border: "none", color: PD.sub, fontSize: 15, fontWeight: 700, textDecoration: "underline", cursor: "pointer", minHeight: 44 }}>Watch the older how-to video</button>}
+          </div>
+        );
+      }
+
       function SwimCoachHome({ user, onExit }) {
         const uid = user && user.uid;
         const [me, setMe] = useState(undefined);              // swimCoaches/{uid}: undefined = loading
@@ -3828,6 +4131,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
               {msg && <div role="status" style={{ ...rowStyle(msg.ok ? TM.run : TM.live), marginBottom: 10, fontSize: 15, fontWeight: 700 }}>{msg.ok ? "✓ " : "✕ "}{msg.text}</div>}
               {children}
             </div>
+            <SwimTipHost />
           </div>
         );
         if (!uid) return shell(<div style={{ ...PD_CARD, fontWeight: 800 }}>Sign in first to see your team's meets.</div>);
@@ -3863,6 +4167,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
 
         // ── my team: roster ──
         if (page.kind === "team") return shell(<SwimCoachRoster team={team} code={code} roster={roster} saveRoster={saveRoster} />);
+        if (page.kind === "howto") return shell(<SwimHowToPage start="coach" />);
 
         // ── home: team card, then meets ──
         const card = (border, children, faded) => <div style={{ ...PD_CARD, padding: "12px 12px", borderColor: border, opacity: faded ? 0.6 : 1 }}>{children}</div>;
@@ -3883,15 +4188,90 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
             </span>
             <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: "50%", background: TM.bgAlt, flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name="arrow" size={18} width={2.8} /></span>
           </button>
-          <div style={{ ...PD_CARD, marginTop: 8, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <div data-tip="coach-code" style={{ ...PD_CARD, marginTop: 8, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <span style={{ fontSize: 13, fontWeight: 900, letterSpacing: 1, color: PD.sub, flex: "1 1 100%" }}>TEAM CODE · GIVE IT TO HOSTS</span>
             <SwimCodeBoxes value={code} size={38} />
             <button onClick={shareCode} style={{ ...btnStyle(TM.navy), minHeight: 48, padding: "0 14px", gap: 6, marginLeft: "auto" }}><PdIcon name="link" size={18} />{copied ? "Copied" : "Share code"}</button>
           </div>
+          {/* Step guide: the next step for the next meet */}
+          {(() => {
+            const live = list.filter(x => !(x.v.reply && x.v.reply.v === "declined"));
+            const g = live.find(x => !(x.pub && x.pub.resultsAt && (seen["res-" + x.id] || 0) >= x.pub.resultsAt)) || live[live.length - 1] || null;
+            const v = g && g.v, pub = g && g.pub;
+            const r = v && v.reply && v.reply.v;
+            const nSub = v ? swimInviteCounts(v.submission) : { swimmers: 0, entries: 0 };
+            const closed = !!(v && v.status === "closed"), pastDue = !!(v && v.deadline && Date.now() > v.deadline);
+            const resultsAt = pub && pub.resultsAt;
+            const dayOpen = closed || pastDue || !!(pub && pub.meet);
+            const daysLeft = v && v.deadline ? Math.ceil((v.deadline - Date.now()) / 86400000) : null;
+            const meetCard = g ? `[data-tip="coach-meet-${g.id}"]` : '[data-tip="coach-code"]';
+            const show = tips => () => swimShowTips(tips);
+            const pill = (bg, fg, text) => <span style={{ display: "inline-block", background: bg, color: fg, borderRadius: 10, padding: "2px 9px", fontSize: 13, fontWeight: 900, marginTop: 8 }}>{text}</span>;
+            const tile = (bg, icon, label, note) => (
+              <button onClick={() => setPage({ kind: "day", id: g.id })} style={{ flex: 1, minWidth: 0, minHeight: 84, borderRadius: 12, border: "2px solid rgba(255,255,255,0.85)", background: bg, color: "#FFFFFF", cursor: "pointer",
+                display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3, padding: "6px 4px" }}>
+                <PdIcon name={icon} size={28} width={3.2} /><span style={{ fontSize: 16, fontWeight: 900 }}>{label}</span><span style={{ fontSize: 12, fontWeight: 700, opacity: 0.95 }}>{note}</span></button>);
+            const when = v && v.date && /^\d{4}-\d\d-\d\d$/.test(v.date) ? new Date(v.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) : null;
+            const steps = [
+              { key: "team", label: "Team", color: "#0E8A7A", icon: "shirt", done: true,
+                title: "Your team is set up", detail: `${roster.length} swimmer${roster.length === 1 ? "" : "s"} · team code ${code}`,
+                main: "Roster", onMain: () => setPage({ kind: "team" }),
+                tips: [{ sel: '[data-tip="coach-code"]', text: "Give this code to hosts. Their invites come straight to this page." }] },
+              { key: "accept", label: "Accept", color: "#01386B", icon: "mail", done: r === "accepted",
+                title: g ? (r === "accepted" ? `Going to ${v.meetName || "the meet"}` : `You're invited: ${v.meetName || "a swim meet"}`) : "Wait for an invite",
+                detail: g ? [when, v.deadline ? (pastDue ? "entries closed" : "entries due " + swimDueText(v.deadline)) : null].filter(Boolean).join(" · ") || null
+                          : "Give hosts your team code. Their invites show up here.",
+                extra: g && !r ? (
+                  <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+                    <button onClick={() => reply(g.id, "accepted")} style={{ flex: 1, minHeight: 52, borderRadius: 12, border: "none", background: "#FFFFFF", color: TM.run, fontSize: 17, fontWeight: 900, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}><PdIcon name="check" size={20} width={3} />Accept</button>
+                    <button onClick={() => reply(g.id, "declined")} style={{ flex: 1, minHeight: 52, borderRadius: 12, border: "2px solid rgba(255,255,255,0.85)", background: "transparent", color: "#FFFFFF", fontSize: 17, fontWeight: 900, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}><PdIcon name="close" size={18} />Can't come</button>
+                  </div>) : null,
+                tips: [{ sel: g ? meetCard : '[data-tip="coach-code"]', text: g ? "Each invite shows the meet, the date and when entries are due." : "Hosts invite you with this code." }] },
+              { key: "swimmers", label: "Swimmers", color: "#0A64B0", icon: "people", done: nSub.swimmers > 0,
+                title: nSub.swimmers ? "Entries are turned in" : "Enter swimmers",
+                detail: nSub.swimmers ? `${nSub.swimmers} swimmer${nSub.swimmers === 1 ? "" : "s"} · ${nSub.entries} entries. You can change them until entries close.` : "Tap events for each swimmer, then press Submit.",
+                extra: <>
+                  {roster.length > 0 && swimGuideBar(nSub.swimmers, roster.length, `${Math.min(nSub.swimmers, roster.length)} of ${roster.length} swimmers have events`)}
+                  {daysLeft != null && !pastDue && pill(daysLeft <= 2 ? PD.gold : "rgba(255,255,255,0.22)", daysLeft <= 2 ? TM.ink : "#FFFFFF", daysLeft <= 0 ? "Due today" : `Due in ${daysLeft} day${daysLeft === 1 ? "" : "s"}`)}
+                </>,
+                main: g && !closed ? (nSub.swimmers ? "Change entries" : "Enter swimmers") : null, onMain: () => setPage({ kind: "entries", id: g.id }),
+                tips: [{ sel: meetCard, text: "Enter swimmers from the meet's card. Turned-in entries show a green bar." }] },
+              { key: "day", label: "Meet day", color: "#04613F", icon: "race", done: !!resultsAt,
+                title: "Meet day", detail: dayOpen ? "See your lanes and the program." : "Opens when entries close. Your lanes and program show here.",
+                extra: g && dayOpen ? (
+                  <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+                    {tile(TM.live, "minus", "Scratch", "goes in at once")}
+                    {tile(TM.swim, "plus", "Ask to add", "host says yes")}
+                  </div>) : null,
+                main: g && dayOpen ? "My lanes" : null, onMain: () => setPage({ kind: "day", id: g.id }),
+                tips: [{ sel: meetCard, text: "Meet day opens from the meet's card once entries close." }] },
+              { key: "results", label: "Results", color: "#B7791F", icon: "trophy", done: !!(resultsAt && (seen["res-" + g.id] || 0) >= resultsAt),
+                title: resultsAt ? "Results are in" : "Last step: results", detail: resultsAt ? "Places and times, labels and a Hy-Tek file." : "Opens when the host sends them.",
+                main: resultsAt ? "See results" : null, onMain: () => { markSeen("res-" + g.id); setPage({ kind: "results", id: g.id }); },
+                tips: [{ sel: meetCard, text: "Results show on the meet's card when the host sends them." }] },
+            ];
+            steps.forEach(s => { s.onShow = show(s.tips); });
+            const nDone = steps.filter(s => s.done).length;
+            return (
+              <div style={{ marginTop: 10 }}>
+                <SwimGuideCard key={g ? g.id : "none"} steps={steps} title={g ? (v.meetName || "Swim meet") : "Your next meet"}
+                  sub={nDone === steps.length ? "Meet complete" : `${nDone} of ${steps.length} steps done`}
+                  doneView={g && (
+                    <div style={{ marginTop: 12, background: "#FFF9E6", border: `2px solid ${PD.gold}`, borderRadius: 14, padding: "12px 14px 14px" }}>
+                      <div style={{ fontSize: 20, fontWeight: 900 }}>Meet complete</div>
+                      <div style={{ fontSize: 15, fontWeight: 700, color: PD.sub, marginTop: 4 }}>Your results stay on the meet's card.</div>
+                      <button onClick={() => setPage({ kind: "results", id: g.id })} style={{ width: "100%", marginTop: 12, minHeight: 52, borderRadius: 12, border: "none", background: PD.gold, color: TM.ink, fontSize: 17, fontWeight: 900, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+                        <PdIcon name="trophy" size={22} />Results</button>
+                    </div>)} />
+              </div>
+            );
+          })()}
+
 
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", margin: "18px 2px 8px" }}>
             <span style={{ fontWeight: 900, fontSize: 22 }}>Your <span style={{ color: TM.swim }}>meets</span></span>
-            <span style={{ fontSize: 13, fontWeight: 700, color: PD.sub }}>{list.length} invite{list.length === 1 ? "" : "s"}</span>
+            <button onClick={() => setPage({ kind: "howto" })} style={{ ...btnStyle(TM.swim, true), minHeight: 44, borderRadius: 22, fontSize: 15, padding: "0 12px", borderWidth: 2, color: TM.swim, borderColor: TM.swim, gap: 6 }}>
+              <PdIcon name="question" size={20} />How a meet runs</button>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {list.length === 0 && <div style={{ ...PD_CARD, borderStyle: "dashed", fontSize: 15, fontWeight: 700, color: PD.sub, textAlign: "center" }}>No invites yet. When a host invites your team, the meet shows up here.</div>}
@@ -3912,18 +4292,18 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
                       {[`${asList(v.events).length} events`, v.pool || "25y", v.deadline ? (pastDue ? "entries closed" : "due " + swimDueText(v.deadline)) : null].filter(Boolean).join(" · ")}</span>
                   </span>
                 </div>);
-              if (r === "declined") return <div key={id}>{card(TM.line, <>{head}
+              if (r === "declined") return <div key={id} data-tip={"coach-meet-" + id}>{card(TM.line, <>{head}
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
                   <span style={{ flex: 1, fontSize: 14, fontWeight: 800, color: PD.sub }}>You said no to this one.</span>
                   <button onClick={() => reply(id, "accepted")} style={{ ...btnStyle(TM.ink, true), minHeight: 44, padding: "0 12px" }}>Change to yes</button>
                 </div></>, true)}</div>;
-              if (!r) return <div key={id}>{card(TM.live, <>{head}
+              if (!r) return <div key={id} data-tip={"coach-meet-" + id}>{card(TM.live, <>{head}
                 <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
                   {bigBtn(() => reply(id, "accepted"), TM.run, "check", "Accept")}
                   {bigBtn(() => reply(id, "declined"), PD.sub, "close", "Decline", true)}
                 </div></>)}</div>;
               const fresh = resultsAt && (seen["res-" + id] || 0) < resultsAt;
-              return <div key={id}>{card(resultsAt ? PD.gold : TM.swim, <>{head}
+              return <div key={id} data-tip={"coach-meet-" + id}>{card(resultsAt ? PD.gold : TM.swim, <>{head}
                 {resultsAt ? (
                   <button onClick={() => { markSeen("res-" + id); setPage({ kind: "results", id }); }} style={{ width: "100%", marginTop: 10, minHeight: 54, borderRadius: 12, border: "none", background: PD.gold, color: TM.ink,
                     fontSize: 17, fontWeight: 900, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
@@ -7853,7 +8233,7 @@ ${html}</body></html>`);
               events: swimMeet.events, meetEntries: swimMeet.meetEntries || [], teams: swimMeet.teams || [], relays: swimMeet.relays || [],
               date: swimMeet.date || null, startTime: swimMeet.startTime || null, facility: swimMeet.facility || null,
               ageUpDate: swimMeet.ageUpDate || null, anyAge: !!swimMeet.anyAge, liveLeadMin: swimMeet.liveLeadMin ?? null, meetUid: swimMeet.meetUid || existing.meetUid || null,
-              invites: swimMeet.invites || null, entryDeadline: swimMeet.entryDeadline || null, entriesFinal: swimMeet.entriesFinal || null, heatOrder: swimMeet.heatOrder || null, lateAdds: swimMeet.lateAdds || null, notifyPhone: !!swimMeet.notifyPhone, resultsSentAt: swimMeet.resultsSentAt || null, };
+              invites: swimMeet.invites || null, entryDeadline: swimMeet.entryDeadline || null, entriesFinal: swimMeet.entriesFinal || null, heatOrder: swimMeet.heatOrder || null, lateAdds: swimMeet.lateAdds || null, notifyPhone: !!swimMeet.notifyPhone, resultsSentAt: swimMeet.resultsSentAt || null, printedAt: swimMeet.printedAt || null, resultsSeenAt: swimMeet.resultsSeenAt || null, };
             if (JSON.stringify(entry) !== JSON.stringify(existing)) persistSwimMeets(swimSavedMeets.map(m => m.id === entry.id ? entry : m));
           }, 1500);
           return () => clearTimeout(swimAutosaveRef.current);
@@ -8446,6 +8826,7 @@ ${html}</body></html>`);
             {/* The lane rope from the logo, red and white, under the header. */}
             <div className="pd-rope" aria-hidden="true" />
             <VideoModal video={videoOpen} onClose={() => setVideoOpen(null)} />
+            <SwimTipHost />
 
             {/* NAV — hosts only, fixed at the bottom under the thumb. Athletes and
                 spectators move with a back arrow. Each tab is a coloured shape with
@@ -8454,7 +8835,7 @@ ${html}</body></html>`);
             {isHost && (() => {
               const swimNavMap = { swimhome:"home", swimsetup:"setup", swimrace:"race", swimresults:"results" };
               const navTabs = [["swimhome","Meets","meets",TM.navy],["swimsetup","Setup","setup",TM.swim],["swimrace","Race","race",TM.run],["swimresults","Results","results",PD.past]];
-              const under = { files: "home", athletes: "home", archive: "home", invites: "home" };
+              const under = { files: "home", athletes: "home", archive: "home", invites: "home", meetsettings: "home", howto: "home" };
               return (
                 <nav aria-label="Host" className="pd-nav">
                   <div className="pd-nav-in">
@@ -8791,7 +9172,7 @@ ${html}</body></html>`);
                     meetEntries: swimMeet.meetEntries || [],
                     date: swimMeet.date || null, facility: swimMeet.facility || null,
                     teams: swimMeet.teams || [], relays: swimMeet.relays || [], ageUpDate: swimMeet.ageUpDate || null, meetUid: swimMeet.meetUid || null, anyAge: !!swimMeet.anyAge,
-                    startTime: swimMeet.startTime || null, liveLeadMin: swimMeet.liveLeadMin ?? null, past: existing?.past ?? null, invites: swimMeet.invites || null, entryDeadline: swimMeet.entryDeadline || null, entriesFinal: swimMeet.entriesFinal || null, heatOrder: swimMeet.heatOrder || null, lateAdds: swimMeet.lateAdds || null, notifyPhone: !!swimMeet.notifyPhone, resultsSentAt: swimMeet.resultsSentAt || null,
+                    startTime: swimMeet.startTime || null, liveLeadMin: swimMeet.liveLeadMin ?? null, past: existing?.past ?? null, invites: swimMeet.invites || null, entryDeadline: swimMeet.entryDeadline || null, entriesFinal: swimMeet.entriesFinal || null, heatOrder: swimMeet.heatOrder || null, lateAdds: swimMeet.lateAdds || null, notifyPhone: !!swimMeet.notifyPhone, resultsSentAt: swimMeet.resultsSentAt || null, printedAt: swimMeet.printedAt || null, resultsSeenAt: swimMeet.resultsSeenAt || null,
                     // A code parents already have (the meet went live) never changes;
                     // before that, the one chosen in step 1 is kept.
                     code: (existing?.live && existing.code) || swimMeet.code || existing?.code,
@@ -8812,7 +9193,7 @@ ${html}</body></html>`);
                   const entry = { id, meetName: name, pool: swimMeet.pool, lanes: swimMeet.lanes || 8, savedAt: new Date().toLocaleDateString(), events: swimMeet.events,
                     meetEntries: swimMeet.meetEntries || [], date: swimMeet.date || null, facility: swimMeet.facility || null,
                     teams: swimMeet.teams || [], relays: swimMeet.relays || [], ageUpDate: swimMeet.ageUpDate || null, meetUid: swimMeet.meetUid || null, anyAge: !!swimMeet.anyAge, code,
-                    startTime: swimMeet.startTime || null, liveLeadMin: swimMeet.liveLeadMin ?? null, past: existing?.past ?? null , invites: swimMeet.invites || null, entryDeadline: swimMeet.entryDeadline || null, entriesFinal: swimMeet.entriesFinal || null, heatOrder: swimMeet.heatOrder || null, lateAdds: swimMeet.lateAdds || null, notifyPhone: !!swimMeet.notifyPhone, resultsSentAt: swimMeet.resultsSentAt || null, };
+                    startTime: swimMeet.startTime || null, liveLeadMin: swimMeet.liveLeadMin ?? null, past: existing?.past ?? null , invites: swimMeet.invites || null, entryDeadline: swimMeet.entryDeadline || null, entriesFinal: swimMeet.entriesFinal || null, heatOrder: swimMeet.heatOrder || null, lateAdds: swimMeet.lateAdds || null, notifyPhone: !!swimMeet.notifyPhone, resultsSentAt: swimMeet.resultsSentAt || null, printedAt: swimMeet.printedAt || null, resultsSeenAt: swimMeet.resultsSeenAt || null, };
                   if (existing) {
                     persistSwimMeets(swimSavedMeets.map(m => m.id === id ? entry : m));
                   } else {
@@ -8836,7 +9217,7 @@ ${html}</body></html>`);
                   setSwimMeet({ meetName: meet.meetName, pool: meet.pool, lanes: meet.lanes || 8, events: normSavedMeets([meet])[0].events, meetEntries: asList(meet.meetEntries), _id: meet.id, code: meet.code || friendlyCode(),
                     date: meet.date || null, facility: meet.facility || null, teams: asList(meet.teams), relays: asList(meet.relays).map(r => ({ ...r, legs: legSlots(r.legs) })), ageUpDate: meet.ageUpDate || null, meetUid: meet.meetUid || null, anyAge: !!meet.anyAge,
                     startTime: meet.startTime || null, liveLeadMin: meet.liveLeadMin ?? null,
-                    invites: meet.invites || null, entryDeadline: meet.entryDeadline || null, entriesFinal: meet.entriesFinal || null, heatOrder: meet.heatOrder || null, lateAdds: meet.lateAdds || null, notifyPhone: !!meet.notifyPhone, resultsSentAt: meet.resultsSentAt || null });
+                    invites: meet.invites || null, entryDeadline: meet.entryDeadline || null, entriesFinal: meet.entriesFinal || null, heatOrder: meet.heatOrder || null, lateAdds: meet.lateAdds || null, notifyPhone: !!meet.notifyPhone, resultsSentAt: meet.resultsSentAt || null, printedAt: meet.printedAt || null, resultsSeenAt: meet.resultsSeenAt || null });
                   setSwimLiveCode(null);
                   setSwimSetupStep(0);
                   setSwimView("setup");
@@ -9294,7 +9675,9 @@ ${html}</body></html>`);
                       <div style={{ padding: "0 0 20px" }}>
                         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
                           <div style={{ fontWeight: 900, fontSize: 26, lineHeight: 1 }}>Your <span style={{ color: TM.swim }}>meets</span></div>
-                          <TutorialButton which="swimHost" onOpen={setVideoOpen} style={{ minHeight: 44, borderRadius: 22, fontSize: 15, padding: "0 14px", borderWidth: 2, color: TM.swim, borderColor: TM.swim }} />
+                          <button onClick={() => { setSwimView("howto"); window.scrollTo(0, 0); }}
+                            style={{ ...btnStyle(TM.swim, true), minHeight: 44, borderRadius: 22, fontSize: 15, padding: "0 14px", borderWidth: 2, color: TM.swim, borderColor: TM.swim, gap: 6 }}>
+                            <PdIcon name="question" size={20} />How a meet runs</button>
                         </div>
 
                         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -9323,6 +9706,92 @@ ${html}</body></html>`);
                               </span>
                             </button>
                           )}
+
+                          {/* Step guide: the next step for this meet, a ring and the step circles */}
+                          {loaded && (() => {
+                            const m = swimMeet;
+                            const invs = Object.keys(m.invites || {});
+                            const nIn = invs.filter(c => swimInviteLive[c] && swimInviteLive[c].submission).length;
+                            const nEv = m.events.length;
+                            const heatsIn = m.events.reduce((n, ev) => n + ev.heats.filter(h => h.lanes.some(l => l.name)).length, 0);
+                            const seeded = heatsIn > 0;
+                            const pastDue = !!(m.entryDeadline && Date.now() > m.entryDeadline);
+                            const nCo = Object.entries(m.invites || {}).filter(([c, v]) => v && v.id && (v.inApp || (swimTeamLib.find(t => t.code === c) || {}).globalCode)).length;
+                            const nTimers = Array.from({ length: m.lanes || 8 }, (_, k) => k + 1).filter(timerOn).length;
+                            const raceDone = liveEv > 0 && swumEv === liveEv;
+                            const top = () => window.scrollTo(0, 0);
+                            const goSetup = (n, sel) => { setSwimSetupStep(n); setSwimView("setup");
+                              setTimeout(() => { const el = document.querySelector(sel || ("#pd-step-" + n)); if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 8, behavior: "smooth" }); }, 60); };
+                            const goInvites = () => { setSwimInviteMode("guided"); setSwimView("invites"); top(); };
+                            const goRace = () => { setSwimView("race"); top(); };
+                            const goResults = () => { if (!nCo && raceDone && !m.resultsSeenAt) setSwimMeet(x => ({ ...x, resultsSeenAt: Date.now() })); setSwimView("results"); top(); };
+                            const show = (go, tips) => () => { go(); setTimeout(() => swimShowTips(tips), 350); };
+                            const steps = [
+                              { key: "events", label: "Events", color: "#0A64B0", icon: "list", done: nEv > 0,
+                                title: nEv ? "Events are in" : "Add your events",
+                                detail: nEv ? `${nEv} event${nEv === 1 ? "" : "s"}. Change them any time in Setup.` : "Pick a ready-made list, tap Add event, or import a Hy-Tek file.",
+                                main: nEv ? "See events" : "Add events", onMain: () => goSetup(3),
+                                tips: [{ sel: "#pd-step-3", text: "Your events and heats live in this card." },
+                                       { sel: '[data-tip="ev-tools"]', text: "Add event types one in. Ready-made fills a whole meet. Import reads a Hy-Tek file." }] },
+                              { key: "invite", label: "Invite", color: "#01386B", icon: "mail", done: invs.length > 0 || seeded,
+                                title: invs.length ? `${invs.length} team${invs.length === 1 ? "" : "s"} invited` : "Invite teams",
+                                detail: invs.length ? `${nIn} of ${invs.length} turned in entries.` : "Add each team by its team code. Coaches get the invite in the app.",
+                                main: invs.length ? "See invites" : "Invite teams", onMain: goInvites,
+                                tips: [{ sel: '[data-tip="inv-steps"]', text: "The invite takes 4 short steps. This bar shows which one you're on." },
+                                       { sel: '[data-tip="inv-next"]', text: "Tap Next when a step is done. Coaches in the app see the invite right away." }],
+                                alt: { label: "I'll enter the swimmers myself", go: () => goSetup(4) } },
+                              { key: "seed", label: "Seeding", color: "#E8590C", icon: "seed", done: seeded && (invs.length === 0 || nIn === invs.length || !!m.entriesFinal || pastDue),
+                                title: "Check entries and seeding",
+                                detail: invs.length
+                                  ? `${heatsIn} heat${heatsIn === 1 ? "" : "s"} with swimmers${m.entryDeadline ? ` · due ${swimDueText(m.entryDeadline)}` : ""}${m.entriesFinal ? " · locked" : ""}`
+                                  : (seeded ? `${heatsIn} heat${heatsIn === 1 ? "" : "s"} with swimmers.` : "Enter swimmers, then tap Seed all to set heats and lanes."),
+                                extra: invs.length ? swimGuideBar(nIn, invs.length, `${nIn} of ${invs.length} teams in`) : null,
+                                main: "Check seeding", onMain: () => goSetup(3),
+                                tips: [{ sel: '[data-tip="seed-all"]', text: "Seed all sets heats and lanes from everyone's entries, fastest in the middle lanes. Teams that turn in later are seeded for you." },
+                                       { sel: "#pd-step-4", text: "Who's swimming shows every swimmer and their events." }] },
+                              { key: "print", label: "Print", color: "#6B3FD1", icon: "print", done: !!m.printedAt || swumEv > 0,
+                                title: "Print the sheets",
+                                detail: "Program, psych sheet, lane sheets and team lists. Each opens a page to print or save as a PDF.",
+                                main: "Print sheets", onMain: () => goSetup(5, '[data-tip="print-row"]'),
+                                tips: [{ sel: '[data-tip="print-row"]', text: "Tap a sheet to open it, then print it or save it as a PDF." }],
+                                alt: { label: "No paper this time", go: () => setSwimMeet(x => ({ ...x, printedAt: Date.now() })) } },
+                              { key: "race", label: "Race", color: "#04613F", icon: "race", done: raceDone,
+                                title: "Run the meet",
+                                detail: liveEv ? `${swumEv} of ${liveEv} event${liveEv === 1 ? "" : "s"} swum.` : "Seed your heats first, then start the meet here.",
+                                extra: swimGuideTicks([
+                                  [nTimers > 0, nTimers ? `${nTimers} of ${m.lanes || 8} lane timers joined` : "Lane timers join with the meet code"],
+                                  [seeded, seeded ? "Heats are seeded" : "Heats not seeded yet"],
+                                  [swimPendingAdds.length === 0, swimPendingAdds.length ? `${swimPendingAdds.length} meet-day add${swimPendingAdds.length === 1 ? "" : "s"} waiting` : "No adds waiting", swimPendingAdds.length > 0],
+                                ]),
+                                main: "Go to race", onMain: goRace,
+                                tips: [{ sel: '[data-tip="race-heats"]', text: "Pick a heat. Press START and the next heat comes up by itself." },
+                                       { sel: '[data-tip="race-day"]', text: "Scratch, relays and combining heats are up here." }] },
+                              { key: "results", label: "Results", color: "#B7791F", icon: "trophy", done: !!m.resultsSentAt || (!nCo && raceDone && !!m.resultsSeenAt),
+                                title: nCo ? "Send results" : "Save the results",
+                                detail: nCo ? `One tap sends results to ${nCo} coach${nCo === 1 ? "" : "es"} in the app.` : "Print results and labels, or save a Hy-Tek file.",
+                                main: nCo ? "Send results" : "Open results", onMain: goResults,
+                                tips: [{ sel: nCo ? '[data-tip="results-send"]' : '[data-tip="results-bar"]', text: nCo ? "Tap Send. Coaches see places, labels and a Hy-Tek file in their app." : "Print results and labels, or save files, from this bar." },
+                                       ...(nCo ? [{ sel: '[data-tip="results-bar"]', text: "Print results and labels, or save files, from this bar." }] : [])] },
+                            ];
+                            steps.forEach(s => { if (s.tips) s.onShow = show(s.onMain, s.tips); });
+                            const nDone = steps.filter(s => s.done).length;
+                            const doneBtn = (onClick, icon, label) => (
+                              <button onClick={onClick} style={{ flex: 1, minWidth: 0, minHeight: 52, borderRadius: 12, border: `2px solid ${TM.line}`, background: "#FFFFFF", color: TM.ink, fontSize: 16, fontWeight: 900, cursor: "pointer",
+                                display: "flex", alignItems: "center", justifyContent: "center", gap: 6, whiteSpace: "nowrap" }}><PdIcon name={icon} size={20} />{label}</button>);
+                            return (
+                              <SwimGuideCard key={m._id || m.code || "meet"} steps={steps} title={m.meetName || "This meet"}
+                                sub={nDone === steps.length ? "Meet complete" : `${nDone} of ${steps.length} steps done`}
+                                doneView={
+                                  <div style={{ marginTop: 12, background: "#FFF9E6", border: `2px solid ${PD.gold}`, borderRadius: 14, padding: "12px 14px 14px" }}>
+                                    <div style={{ fontSize: 20, fontWeight: 900 }}>Meet complete</div>
+                                    <div style={{ fontSize: 15, fontWeight: 700, color: PD.sub, marginTop: 4 }}>{m.resultsSentAt ? `Results went to ${nCo} coach${nCo === 1 ? "" : "es"}.` : "Results are ready to print and save."}</div>
+                                    <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+                                      {doneBtn(() => { setSwimView("results"); top(); }, "label", "Labels")}
+                                      {doneBtn(() => { setSwimView("files"); top(); }, "file", "Hy-Tek file")}
+                                    </div>
+                                  </div>} />
+                            );
+                          })()}
 
                           <button onClick={() => {
                             const hasWork = !swimMeet._id && (swimMeet.meetName || swimMeet.events.length > 0);
@@ -9594,10 +10063,10 @@ ${html}</body></html>`);
                           {st === 3 && (
                             <>
                         {/* Tools: four coloured buttons, each with its word */}
-                        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+                        <div data-tip="ev-tools" style={{ display: "flex", gap: 6, marginBottom: 10 }}>
                           <button onClick={() => { setSwimAddEventOpen(o => !o); setSwimNewEvent(f => ({ ...f, lanes: swimMeet.lanes || 8 })); }} aria-pressed={swimAddEventOpen}
                             style={evTool(TM.swim, true, swimAddEventOpen)}><PdIcon name="plus" size={22} width={2.8} />Add event</button>
-                          <button onClick={seedAllEvents} disabled={!nEvents} style={{ ...evTool(TM.run), opacity: nEvents ? 1 : 0.45 }}><PdIcon name="seed" size={22} />Seed all</button>
+                          <button data-tip="seed-all" onClick={seedAllEvents} disabled={!nEvents} style={{ ...evTool(TM.run), opacity: nEvents ? 1 : 0.45 }}><PdIcon name="seed" size={22} />Seed all</button>
                           <button onClick={() => { setSwimTplOpen(o => !o); setSwimTplPick(null); }} aria-pressed={swimTplOpen}
                             style={evTool(TM.warn, false, swimTplOpen)}><PdIcon name="book" size={22} />Ready-made</button>
                           <button onClick={() => swimFileInputRef.current && swimFileInputRef.current.click()} style={evTool(PD.files)}><PdIcon name="up" size={22} />Import</button>
@@ -10006,13 +10475,13 @@ ${html}</body></html>`);
                     {swimView === "race" && (
                       <div>
                         {swimDayOpen && renderSwimDay()}
-                        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+                        <div data-tip="race-day" style={{ display: "flex", gap: 6, marginBottom: 10 }}>
                           <button onClick={() => setSwimDayOpen("swimmers")} style={{ ...btnStyle(TM.ink, true), minHeight: 44, padding: "0 6px", fontSize: 14, flex: 1, borderWidth: 2 }}>👥 Scratch</button>
                           <button onClick={() => setSwimDayOpen("relays")} style={{ ...btnStyle(TM.ink, true), minHeight: 44, padding: "0 6px", fontSize: 14, flex: 1, borderWidth: 2 }}>🔁 Relays</button>
                           <button onClick={() => setSwimDayOpen("combine")} style={{ ...btnStyle(TM.ink, true), minHeight: 44, padding: "0 6px", fontSize: 14, flex: 1, borderWidth: 2 }}>⇄ Combine</button>
                         </div>
                         {!activeEv || !activeHt ? (
-                          <div>
+                          <div data-tip="race-heats">
                             <h2 style={{ ...TM_H2, marginTop: 4 }}>Pick a heat to start</h2>
                             {swimMeet.events.length === 0 ? (
                               <div style={{ ...rowStyle(), ...TM_CAPTION, marginTop: 10 }}>No events yet — add them in Setup.</div>
@@ -10375,7 +10844,7 @@ ${html}</body></html>`);
                           if (!nCo || !nRes) return null;
                           const sent = swimMeet.resultsSentAt;
                           return (
-                            <div style={{ ...PD_CARD, borderColor: sent ? TM.run : PD.gold, background: sent ? "#E3F4EA" : "#FFF9E6", marginBottom: 12, display: "flex", alignItems: "center", gap: 10 }}>
+                            <div data-tip="results-send" style={{ ...PD_CARD, borderColor: sent ? TM.run : PD.gold, background: sent ? "#E3F4EA" : "#FFF9E6", marginBottom: 12, display: "flex", alignItems: "center", gap: 10 }}>
                               <span aria-hidden="true" style={{ width: 44, height: 44, borderRadius: "50%", background: sent ? TM.run : PD.gold, color: sent ? "#FFFFFF" : TM.ink, flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name={sent ? "check" : "trophy"} size={22} /></span>
                               <span style={{ flex: 1, minWidth: 0 }}>
                                 <span style={{ display: "block", fontWeight: 900, fontSize: 16 }}>{sent ? "Coaches have the results" : "Send results to coaches"}</span>
@@ -10628,7 +11097,7 @@ ${html}</body></html>`);
 
                             {/* The big buttons, in the fixed bottom spot */}
                             <div aria-hidden="true" style={{ height: 92 }} />
-                            <div style={{ position: "fixed", left: 0, right: 0, bottom: "var(--tm-navh, 0px)", zIndex: 50, background: "#FFFFFF", borderTop: "2px solid #BFD0DD", boxShadow: "0 -4px 16px rgba(0,0,0,0.08)" }}>
+                            <div data-tip="results-bar" style={{ position: "fixed", left: 0, right: 0, bottom: "var(--tm-navh, 0px)", zIndex: 50, background: "#FFFFFF", borderTop: "2px solid #BFD0DD", boxShadow: "0 -4px 16px rgba(0,0,0,0.08)" }}>
                               <div style={{ maxWidth: 640, margin: "0 auto", padding: "8px 12px 10px", display: "flex", gap: 6 }}>
                                 <button disabled={!nRes} style={barBtn(TM.ink, !!nRes)}
                                   onClick={() => { let st = "hytek"; try { st = localStorage.getItem("swim-results-style") || "hytek"; } catch (_) {} openResultsReport(swimMeet, st); }}>
@@ -10653,6 +11122,10 @@ ${html}</body></html>`);
                         incoming={appFiles && appFiles.kind && appFiles.files.length ? appFiles : null} onIncomingDone={() => setAppFiles(null)} />;
                     })()}
 
+                    {swimView === "howto" && (
+                      <SwimHowToPage start="host" onBack={() => { setSwimView("home"); window.scrollTo(0, 0); }}
+                        onVideo={TUTORIALS.swimHost ? () => setVideoOpen(TUTORIALS.swimHost) : null} />
+                    )}
                     {swimView === "invites" && (
                       <SwimInvitesPage meet={swimMeet} setMeet={setSwimMeet} mode={swimInviteMode} setMode={setSwimInviteMode}
                         teamLib={swimTeamLib} saveTeams={persistSwimTeams} athletes={swimAthletes} live={swimInviteLive} user={currentUser}
