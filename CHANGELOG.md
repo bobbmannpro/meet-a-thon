@@ -2,7 +2,7 @@
 
 ## 2026-12-18: step guide and picture how-to (walkthrough mockups 1, 2 and 3)
 
-Side branch only; not live.
+Live on swimmeet.studio Dec 18, 2026.
 
 - **Host step guide:** on the Meets tab, under Continue, one card shows the meet's next step. A 6-color ring fills as steps finish, and a row of step circles (Events, Invite, Seeding, Print, Race, Results) gets a green tick when each is done. Tap a done circle to see that step again. The big button goes to the right page (Setup step 3, the invite walkthrough, Setup step 5's print buttons, Race, Results).
 - **Steps read the meet itself:** events added, invites sent, teams in and heats seeded, a sheet printed (or "No paper this time"), every event swum, and results sent to coaches (or opened, when no coach is in the app). Meet day shows lane timers joined, heats seeded and adds waiting.
