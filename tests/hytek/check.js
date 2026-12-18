@@ -133,6 +133,37 @@ for (const [n, t] of [["hy3", hy3], ["cl2", cl2]]) {
   check("results .cl2 with D3 still reads back", back.timeMs === 34120 && back.lastName === "Riverly", JSON.stringify(back));
 }
 
+// 10. One team: the host's own team and the coach roster become one swimmer list.
+//     Joining fills blanks both ways and keeps a swimmer once; after that the roster's
+//     details win, times stay with the host's swimmers, and a coach removal only drops
+//     a swimmer who has no times.
+{
+  const ath = [
+    { id: "a1", name: "Kate Riverly", firstName: "Kate", lastName: "Riverly", team: "COOP", gender: "Girls", dob: "2014-07-15", results: [{ timeMs: 34120 }] },
+    { id: "a2", name: "Ben Tide", firstName: "Ben", lastName: "Tide", team: "COOP", gender: "Boys", dob: null, results: [] },
+    { id: "x1", name: "Ava Fish", firstName: "Ava", lastName: "Fish", team: "PIKE", gender: "Girls", results: [] }];
+  const roster = [{ name: "Kate Riverly", firstName: "Katherine", pref: "Kate", lastName: "Riverly", usaId: "071514KATJRIVE", group: "Gold", gender: "Girls" },
+    { name: "Mia Wave", firstName: "Mia", lastName: "Wave", gender: "Girls", dob: "2015-02-02" }];
+  const j = A.swimReconcileTeam(ath, roster, "COOP", true);
+  const coop = j.athletes.filter(a => a.team === "COOP");
+  check("join: one list of 3, each swimmer once, other teams untouched", coop.length === 3 && j.roster.length === 3 && j.athletes.some(a => a.id === "x1" && !("inRoster" in a)), JSON.stringify(j.roster.map(r => r.name)));
+  const kate = j.roster.find(r => r.name === "Kate Riverly"), kA = j.athletes.find(a => a.id === "a1");
+  check("join: blanks filled both ways, times kept, rows linked", kate.aid === "a1" && kate.dob === "2014-07-15" && kA.usaId === "071514KATJRIVE" && kA.group === "Gold" && kA.legalFirst === "Katherine" && kA.results.length === 1
+    && j.roster.every(r => r.aid && j.athletes.some(a => a.id === r.aid)), JSON.stringify(kate));
+  const again = A.swimReconcileTeam(j.athletes, j.roster, "COOP", false);
+  check("after joining, a second pass changes nothing", A.swimStableJson(again.athletes) === A.swimStableJson(j.athletes) && A.swimStableJson(again.roster) === A.swimStableJson(j.roster), "not stable");
+  const r2 = j.roster.map(r => r.aid === "a1" ? { ...r, group: "Silver", schoolYear: "Jr" } : r).filter(r => r.aid !== "a2" && r.name !== "Mia Wave" || r.aid === "a1");
+  const g = A.swimReconcileTeam(j.athletes, r2, "COOP", false);
+  check("coach edits reach the host side; removed swimmer without times goes", g.athletes.find(a => a.id === "a1").group === "Silver" && !g.athletes.some(a => a.id === "a2") && g.athletes.filter(a => a.team === "COOP").length === 1, JSON.stringify(g.athletes.map(a => a.name)));
+  const r3 = j.roster.filter(r => r.aid !== "a1");
+  const h = A.swimReconcileTeam(j.athletes, r3, "COOP", false), kept = h.athletes.find(a => a.id === "a1");
+  check("removed swimmer with times stays on the host side, not re-added", kept && kept.leftRoster && h.roster.length === 2 && A.swimReconcileTeam(h.athletes, h.roster, "COOP", false).roster.length === 2, JSON.stringify(h.roster.map(r => r.name)));
+  const edited = j.athletes.map(a => a.id === "a2" ? { ...a, dob: "2016-03-01" } : a).concat([{ id: "a9", name: "Zoe Reef", firstName: "Zoe", lastName: "Reef", team: "COOP", gender: "Girls", results: [] }]);
+  const pushed = A.swimPushAthleteEdits(j.roster, j.athletes, edited, "COOP");
+  check("host edits go onto the roster: changed and new swimmers", pushed && pushed.find(r => r.aid === "a2").dob === "2016-03-01" && pushed.some(r => r.aid === "a9" && r.name === "Zoe Reef") && pushed.length === 4, JSON.stringify(pushed));
+  check("host edits to other teams leave the roster alone", A.swimPushAthleteEdits(j.roster, j.athletes, j.athletes.map(a => a.id === "x1" ? { ...a, dob: "2015-01-01" } : a), "COOP") === null, "roster changed");
+}
+
 fs.unlinkSync(tmp);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;

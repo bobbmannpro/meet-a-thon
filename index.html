@@ -2527,6 +2527,94 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         Object.keys(n || {}).forEach(k => { const v = n[k]; if (v != null && v !== "" && (out[k] == null || out[k] === "")) out[k] = v; });
         return out;
       }
+      // ── One team: a coach's own team on the host side shares one swimmer list ──
+      // The coach roster (swimCoaches/{uid}/roster) holds the details; the host's
+      // swimmers (swimAthletes) hold the times. Rows link by aid = the swimmer's id.
+      const SWIM_ROW_KEYS = ["middle", "usaId", "citizen", "status", "inactive", "group", "subgroup", "started", "schoolYear", "club2"];
+      function swimStableJson(v) {
+        if (Array.isArray(v)) return "[" + v.map(swimStableJson).join(",") + "]";
+        if (v && typeof v === "object") return "{" + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ":" + swimStableJson(v[k])).join(",") + "}";
+        return JSON.stringify(v === undefined ? null : v);
+      }
+      // A roster row as the database keeps it: no empty fields.
+      function swimCleanRow(r) {
+        const out = {}; Object.keys(r || {}).forEach(k => { const v = r[k]; if (v != null && v !== "" && v !== false) out[k] = v; }); return out;
+      }
+      // Roster row -> the swimmer fields the host side shows.
+      function swimAthleteDetails(r) {
+        const legal = String(r.firstName || "").trim(), pref = String(r.pref || "").trim();
+        const out = { name: swimDisplayName(r) || r.name || "", firstName: pref || legal, lastName: r.lastName || "", legalFirst: legal, gender: r.gender || "", dob: r.dob || null, pref };
+        SWIM_ROW_KEYS.forEach(k => { out[k] = k === "inactive" ? !!r[k] : (r[k] != null ? r[k] : ""); });
+        return out;
+      }
+      // Host swimmer -> roster row.
+      function swimRowFromAthlete(a) {
+        let legal = a.legalFirst || a.firstName || "", last = a.lastName || "";
+        if (!legal && !last) { const parts = String(a.name || "").trim().split(/\s+/); legal = parts[0] || ""; last = parts.slice(1).join(" "); }
+        const pref = a.pref || (a.legalFirst && a.firstName && a.firstName !== a.legalFirst ? a.firstName : "");
+        const r = { name: "", firstName: legal, lastName: last, gender: a.gender || "", dob: a.dob || null, aid: a.id };
+        SWIM_ROW_KEYS.forEach(k => { if (a[k] != null && a[k] !== "") r[k] = a[k]; });
+        if (pref && pref !== legal) r.pref = pref;
+        r.name = swimDisplayName(r) || a.name || "";
+        return swimCleanRow(r);
+      }
+      function swimSameSwimmer(a, r) {
+        if (a.usaId && r.usaId && String(a.usaId).toUpperCase() === String(r.usaId).toUpperCase()) return true;
+        const an = normName(a.name), al = normName(`${a.legalFirst || a.firstName || ""} ${a.lastName || ""}`);
+        const rn = normName(r.name), rl = normName(`${r.firstName || ""} ${r.lastName || ""}`);
+        const hit = (an && (an === rn || an === rl)) || (al && (al === rl || al === rn));
+        return !!hit && !(a.dob && r.dob && a.dob !== r.dob);
+      }
+      // Make the host's swimmers of team `code` and the coach roster the same list.
+      // join: the first time, both sides fill each other's blanks. After that the
+      // roster's details win; times stay with the host's swimmers. A swimmer the
+      // coach removed goes from the host list too, unless they have times.
+      function swimReconcileTeam(athletes, roster, code, join) {
+        const mine = a => sameTeam(a.team, code);
+        let ath = athletes.slice(); const used = new Set(), rows = [];
+        asList(roster).forEach(r0 => {
+          let r = { ...r0 };
+          let i = r.aid ? ath.findIndex(a => a.id === r.aid && mine(a) && !used.has(a.id)) : -1;
+          if (i < 0) i = ath.findIndex(a => mine(a) && !used.has(a.id) && swimSameSwimmer(a, r));
+          if (i >= 0) {
+            const a = ath[i];
+            if (join) r = swimFillBlanks(r, swimRowFromAthlete(a));
+            r.aid = a.id;
+            ath[i] = { ...a, ...swimAthleteDetails(r), inRoster: true, leftRoster: false };
+            used.add(a.id);
+          } else {
+            const a = { id: newId("swa"), team: code, ...swimAthleteDetails(r), age: null, results: [], personalBests: {}, timeHistory: [], inRoster: true, leftRoster: false };
+            r.aid = a.id; ath.push(a); used.add(a.id);
+          }
+          r.name = swimDisplayName(r) || r.name || "";
+          rows.push(swimCleanRow(r));
+        });
+        ath = ath.filter(a => !(mine(a) && !used.has(a.id) && !join && a.inRoster && !a.leftRoster && !(a.results || []).length))
+          .map(a => {
+            if (!mine(a) || used.has(a.id)) return a;
+            if (!join && a.inRoster && !a.leftRoster) return { ...a, leftRoster: true };
+            if (!join && a.leftRoster) return a;
+            const row = swimRowFromAthlete(a); rows.push(row); return { ...a, ...swimAthleteDetails(row), inRoster: true, leftRoster: false };
+          });
+        rows.sort((x, y) => String(x.name || "").localeCompare(String(y.name || "")));
+        return { athletes: ath, roster: rows };
+      }
+      // Host-side edits to the coach's own team, written onto the roster (the host's change wins).
+      function swimPushAthleteEdits(roster, prev, next, code) {
+        const mine = a => sameTeam(a.team, code);
+        const before = new Map(prev.filter(mine).map(a => [a.id, a])), now = new Map(next.filter(mine).map(a => [a.id, a]));
+        let rows = asList(roster).slice(), changed = false;
+        now.forEach((a, id) => {
+          if (before.get(id) === a) return;
+          const i = rows.findIndex(r => r.aid === id);
+          const row = swimRowFromAthlete(a);
+          if (i >= 0) rows[i] = swimCleanRow({ ...rows[i], ...row });
+          else rows.push(row);
+          changed = true;
+        });
+        before.forEach((a, id) => { if (!now.has(id)) { const n = rows.length; rows = rows.filter(r => r.aid !== id); if (rows.length !== n) changed = true; } });
+        return changed ? rows.sort((x, y) => String(x.name || "").localeCompare(String(y.name || ""))) : null;
+      }
       function resultKey(r) { return `${r.distance}_${r.stroke}_${r.course || "25y"}`; }
       function strokeShort(st) { return { Freestyle: "Free", Backstroke: "Back", Breaststroke: "Breast", Butterfly: "Fly" }[st] || st; }
       function bestsOf(sw) {
@@ -2634,7 +2722,12 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
           if (how !== "code" || f.code5.length !== SWIM_CODE_LEN) { setFound(null); return; }
           setFound("looking");
           let live = true;
-          rtdb.ref("swimTeams/" + f.code5).once("value").then(s => { if (live) setFound(s.exists() ? s.val() : "none"); }).catch(() => { if (live) setFound("error"); });
+          // A code the coach changed points to the new one (movedTo).
+          rtdb.ref("swimTeams/" + f.code5).once("value").then(async s => {
+            let v = s.exists() ? s.val() : null;
+            if (v && v.movedTo) { const m = await rtdb.ref("swimTeams/" + v.movedTo).once("value"); if (m.exists()) v = m.val(); }
+            if (live) setFound(v || "none");
+          }).catch(() => { if (live) setFound("error"); });
           return () => { live = false; };
         }, [how, f.code5]);
         const input = { width: "100%", background: "#FFFFFF", border: `2px solid ${TM.line}`, borderRadius: 12, padding: "10px 12px", color: TM.ink, fontSize: 16, boxSizing: "border-box", minHeight: 48 };
@@ -2676,7 +2769,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
           </div>);
       }
 
-      function SwimTeamsView({ teams, saveTeams, athletes, saveAthletes, onOpenFiles }) {
+      function SwimTeamsView({ teams, saveTeams, athletes, saveAthletes, onOpenFiles, coach, onJoin }) {
         const [teamCode, setTeamCode] = useState(null);
         const [swId, setSwId] = useState(null);
         const [newTeam, setNewTeam] = useState(null);
@@ -2696,6 +2789,9 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         const team = teams.find(t => t.code === teamCode);
         const sw = athletes.find(a => a.id === swId);
         const membersOf = code => athletes.filter(a => sameTeam(a.team, code));
+        // My own coach team, when the same team is also in this list and not joined yet.
+        const joinCand = coach && coach.team && !teams.some(t => t.mine) ? teams.find(t => t.globalCode === coach.code
+          || sameTeam(t.code, coach.team.abbr || coach.code) || (normName(t.name) && normName(t.name) === normName(coach.team.name))) || null : null;
 
         async function readResultFiles(fileList) {
           setMsg(null);
@@ -2862,8 +2958,35 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
             {msg && <div role="status" style={{ ...rowStyle(msg.ok ? TM.run : TM.live), marginTop: 12, fontSize: 15, fontWeight: 700 }}>{msg.ok ? "✓ " : "✕ "}{msg.text}</div>}
             <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 14 }}>
               {teams.length === 0 && <div style={{ ...PD_CARD, borderStyle: "dashed", fontSize: 15, fontWeight: 700, color: PD.sub, textAlign: "center" }}>No teams yet. Add yours, or bring in past results below.</div>}
-              {teams.map(t => {
+              {joinCand && (
+                <div data-tip="join-own-team" style={{ ...PD_CARD, borderWidth: 3, borderColor: "#B7791F", background: "#FFF8EA" }}>
+                  <div style={{ fontWeight: 900, fontSize: 18 }}>{coach.team.name} is in two places</div>
+                  <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-around", gap: 6, marginTop: 10, textAlign: "center" }}>
+                    <div style={{ flex: "1 1 0", display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+                      <SwimTeamRingBadge code={joinCand.code} color={dotOf(joinCand.code)} dashed={!joinCand.globalCode} linked={!!joinCand.globalCode} size={56} />
+                      <span style={{ fontSize: 13, fontWeight: 700, color: PD.sub }}>Meets you host</span>
+                      <span style={{ fontSize: 17, fontWeight: 900 }}>{membersOf(joinCand.code).length} swimmer{membersOf(joinCand.code).length === 1 ? "" : "s"}</span></div>
+                    <span aria-hidden="true" style={{ fontSize: 28, fontWeight: 900, color: "#8A5A00", alignSelf: "center" }}>+</span>
+                    <div style={{ flex: "1 1 0", display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+                      <SwimTeamRingBadge code={coach.team.abbr || coach.code} color={coach.team.color} linked size={56} />
+                      <span style={{ fontSize: 13, fontWeight: 700, color: PD.sub }}>Your coach team</span>
+                      <span style={{ fontSize: 17, fontWeight: 900 }}>{coach.n} swimmer{coach.n === 1 ? "" : "s"}</span></div>
+                  </div>
+                  <button onClick={() => { onJoin(joinCand); setMsg({ ok: true, text: coach.team.name + " is one team now. Its swimmers are on your coach roster too." }); }}
+                    style={{ ...btnStyle(TM.run), width: "100%", marginTop: 12, minHeight: 54, fontSize: 18, gap: 8 }}><PdIcon name="check" size={22} width={3} />Join into one team</button>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: PD.sub, textAlign: "center", marginTop: 8 }}>Same swimmer twice? Kept once, blanks filled in.</div>
+                </div>)}
+              {[...teams].sort((a, b) => (b.mine ? 1 : 0) - (a.mine ? 1 : 0)).map(t => {
                 const n = membersOf(t.code).length;
+                if (t.mine) return (
+                  <button key={t.code} onClick={() => setTeamCode(t.code)} style={{ ...PD_CARD, padding: "10px 12px", display: "flex", alignItems: "center", gap: 12, width: "100%", cursor: "pointer", textAlign: "left", color: TM.ink, minHeight: 72, borderWidth: 3, borderColor: TM.run, background: "#F1FAF4" }}>
+                    <SwimTeamRingBadge code={t.code} color={t.color || dotOf(t.code)} linked size={52} />
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: "block", fontSize: 19, fontWeight: 900 }}>{t.name}</span>
+                      <span style={{ display: "block", fontSize: 14, fontWeight: 800, color: TM.run, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>★ Your team · {n} swimmer{n === 1 ? "" : "s"}</span>
+                    </span>
+                    {chev}
+                  </button>);
                 return (
                   <button key={t.code} onClick={() => setTeamCode(t.code)} style={{ ...PD_CARD, padding: "10px 12px", display: "flex", alignItems: "center", gap: 12, width: "100%", cursor: "pointer", textAlign: "left", color: TM.ink, minHeight: 68 }}>
                     <SwimTeamRingBadge code={t.code} color={dotOf(t.code)} linked={!!t.globalCode} dashed={!t.globalCode} />
@@ -3763,8 +3886,9 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
       }
 
       // Letter boxes for a team code (4; an older 5-letter code still shows whole).
-      function SwimCodeBoxes({ value, onChange, size = 46, border }) {
+      function SwimCodeBoxes({ value, onChange, size = 46, border, autoFocus }) {
         const refs = useRef([]);
+        useEffect(() => { if (autoFocus && refs.current[0]) refs.current[0].focus(); }, []);
         const v = String(value || "").toUpperCase();
         const N = onChange ? SWIM_CODE_LEN : Math.max(SWIM_CODE_LEN, v.length);
         const box = { width: size, height: size + 8, borderRadius: 10, border: `2px solid ${TM.line}`, background: "#FFFFFF", fontSize: size * 0.5, fontWeight: 900,
@@ -4137,6 +4261,9 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
           return () => ref.off("value", fn);
         }, [uid]);
         const code = me && me.teamCode;
+        const oldCodes = asList(me && me.oldCodes).filter(c => c && c !== code);
+        const oldKey = oldCodes.join(",");
+        const [chg, setChg] = useState({ v: "", s: null });   // change code: new code and its check
         useEffect(() => {
           if (!code) { setTeam(null); return; }
           const ref = rtdb.ref("swimTeams/" + code);
@@ -4147,11 +4274,12 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         // My invites: by team code, and by the email I signed in with.
         const mailKey = user && user.email ? swimEmailKey(user.email) : "";
         useEffect(() => {
-          const refs = [code && rtdb.ref("swimInviteIndex/team/" + code), mailKey && rtdb.ref("swimInviteIndex/mail/" + mailKey)].filter(Boolean);
+          // Old codes still bring invites from hosts who saved them.
+          const refs = [...[code, ...oldCodes].filter(Boolean).map(c => rtdb.ref("swimInviteIndex/team/" + c)), mailKey && rtdb.ref("swimInviteIndex/mail/" + mailKey)].filter(Boolean);
           const got = refs.map(() => ({}));
           const offs = refs.map((ref, i) => { const fn = s => { got[i] = s.val() || {}; setIds(Object.assign({}, ...got)); }; ref.on("value", fn, () => {}); return () => ref.off("value", fn); });
           return () => offs.forEach(f => f());
-        }, [code, mailKey]);
+        }, [code, oldKey, mailKey]);
         const idKey = Object.keys(ids).sort().join(",");
         useEffect(() => {
           const offs = Object.keys(ids).map(id => {
@@ -4220,6 +4348,34 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
           }
           setBusy(false);
         }
+        // ── change the team code: invites follow, the old code points to the new one ──
+        useEffect(() => {
+          const c = chg.v;
+          if (page.kind !== "code" || c.length !== SWIM_CODE_LEN || c === code) { setChg(x => x.s === null ? x : { ...x, s: null }); return; }
+          let live = true; setChg(x => ({ ...x, s: "looking" }));
+          const t = setTimeout(async () => {
+            try { const s = await rtdb.ref("swimTeams/" + c).once("value"); if (!live) return;
+              setChg(x => x.v === c ? { ...x, s: !s.exists() || (s.val() && s.val().ownerUid === uid) ? "free" : "taken" } : x);
+            } catch (_) { if (live) setChg(x => ({ ...x, s: "error" })); }
+          }, 350);
+          return () => { live = false; clearTimeout(t); };
+        }, [chg.v, page.kind, code]);
+        async function changeCode() {
+          const c = chg.v, old = code;
+          if (!uid || !old || c.length !== SWIM_CODE_LEN || c === old || chg.s !== "free") return;
+          setBusy(true); setMsg(null);
+          try {
+            const olds = [...new Set([...oldCodes, old])].filter(x => x !== c);
+            const base = { ...(team || {}) }; delete base.movedTo;
+            await rtdb.ref("swimTeams/" + c).set({ ...base, code: c, abbr: c, ownerUid: uid, at: Date.now() });
+            for (const o of olds) await rtdb.ref("swimTeams/" + o + "/movedTo").set(c);
+            await rtdb.ref("swimCoaches/" + uid).update({ teamCode: c, oldCodes: olds });
+            setPage({ kind: "home" }); setChg({ v: "", s: null });
+            setMsg({ ok: true, text: `Your team code is ${c} now. ${old} still sends hosts to you.` });
+          } catch (e) { setMsg({ ok: false, text: "Couldn't change the code. " + dbErr(e) }); }
+          setBusy(false);
+        }
+
         async function shareCode() {
           const text = `Our swimmeet.studio team code is ${code}. Save it once in your teams and we'll see your meet invites in the app.`;
           try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
@@ -4296,6 +4452,38 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         // ── my team: roster ──
         if (page.kind === "team") return shell(<SwimCoachRoster team={team} code={code} roster={roster} saveRoster={saveRoster} />);
         if (page.kind === "howto") return shell(<SwimHowToPage start="coach" />);
+        // ── change the team code ──
+        if (page.kind === "code") {
+          const c = chg.v, nInv = list.length;
+          const what = (icon, bg, fg, t, sub) => (
+            <div style={{ display: "flex", gap: 10, alignItems: "flex-start", border: `2px solid ${TM.line}`, borderRadius: 14, padding: 10, marginTop: 8, background: "#FFFFFF" }}>
+              <span aria-hidden="true" style={{ width: 42, height: 42, borderRadius: "50%", background: bg, color: fg, flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name={icon} size={22} /></span>
+              <span><span style={{ display: "block", fontWeight: 900, fontSize: 16 }}>{t}</span><span style={{ display: "block", fontSize: 14, fontWeight: 700, color: PD.sub }}>{sub}</span></span></div>);
+          const nc = c.length === SWIM_CODE_LEN && c !== code ? c : "the new code";
+          const go = !busy && chg.s === "free" && c !== code;
+          return shell(<div>
+            <PdHead icon="lock" color={color} title="Change team code" sub={`Now ${code}. Pick 4 new letters or numbers.`} />
+            <div style={{ ...PD_CARD, marginTop: 12, textAlign: "center" }}>
+              <SwimCodeBoxes value={c} onChange={v => setChg({ v: v.toUpperCase(), s: null })} size={52} autoFocus
+                border={chg.s === "free" ? TM.run : chg.s === "taken" ? TM.live : undefined} />
+              <div aria-live="polite" style={{ minHeight: 24, marginTop: 8, fontSize: 15, fontWeight: 800, textAlign: "center" }}>
+                {c === code && <span style={{ color: PD.sub }}>That's your code now.</span>}
+                {chg.s === "looking" && <span style={{ color: PD.sub }}>Checking {c}…</span>}
+                {chg.s === "free" && <span style={{ color: TM.run, background: "#E3F4EA", borderRadius: 999, padding: "3px 10px" }}>✓ {c} is free</span>}
+                {chg.s === "taken" && <span style={{ color: TM.live }}>Another team has {c}. Try other letters.</span>}
+                {chg.s === "error" && <span style={{ color: TM.live }}>Couldn't check the code. Check your connection.</span>}
+              </div>
+            </div>
+            <div style={{ fontSize: 13, fontWeight: 900, letterSpacing: 0.8, color: PD.sub, marginTop: 16 }}>WHAT HAPPENS</div>
+            {what("mail", "#E3F4EA", TM.run, nInv ? `Your ${nInv} invite${nInv === 1 ? "" : "s"} stay with you` : "Invites follow you", "You keep seeing them here, and new ones come in under " + nc + ".")}
+            {what("link", "#E8EEF7", TM.navy, `${code} keeps pointing to you`, `Hosts who saved ${code} still reach you. Nobody else can take ${code}.`)}
+            {what("file", "#FFF3DA", "#8A5A00", `Past meet files keep ${code}`, "Your own new meets use " + nc + ". Other hosts' files keep the code they saved.")}
+            <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+              <button onClick={() => setPage({ kind: "home" })} style={{ ...btnStyle(TM.ink, true), flex: 1, minHeight: 54 }}>Keep {code}</button>
+              <button onClick={changeCode} disabled={!go} style={{ ...btnStyle(TM.run), flex: 1, minHeight: 54, gap: 6, opacity: go ? 1 : 0.5 }}><PdIcon name="check" size={20} width={3} />{busy ? "Saving…" : c.length === SWIM_CODE_LEN && c !== code ? "Save " + c : "Save"}</button>
+            </div>
+          </div>);
+        }
 
         // ── home: team card, then meets ──
         const card = (border, children, faded) => <div style={{ ...PD_CARD, padding: "12px 12px", borderColor: border, opacity: faded ? 0.6 : 1 }}>{children}</div>;
@@ -4319,7 +4507,13 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
           <div data-tip="coach-code" style={{ ...PD_CARD, marginTop: 8, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <span style={{ fontSize: 13, fontWeight: 900, letterSpacing: 1, color: PD.sub, flex: "1 1 100%" }}>TEAM CODE · GIVE IT TO HOSTS</span>
             <SwimCodeBoxes value={code} size={38} />
-            <button onClick={shareCode} style={{ ...btnStyle(TM.navy), minHeight: 48, padding: "0 14px", gap: 6, marginLeft: "auto" }}><PdIcon name="link" size={18} />{copied ? "Copied" : "Share code"}</button>
+            <button onClick={() => { setChg({ v: "", s: null }); setPage({ kind: "code" }); }} aria-label="Change team code"
+              style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, background: "none", border: "none", cursor: "pointer", color: TM.ink, padding: 0, marginLeft: "auto" }}>
+              <span aria-hidden="true" style={{ width: 48, height: 48, borderRadius: "50%", background: color, color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name="pencil" size={22} width={2.6} /></span>
+              <span style={{ fontSize: 12, fontWeight: 800, color: PD.sub }}>Change</span></button>
+            <button onClick={shareCode} style={{ ...btnStyle(TM.navy), minHeight: 48, padding: "0 14px", gap: 6 }}><PdIcon name="link" size={18} />{copied ? "Copied" : "Share code"}</button>
+            {oldCodes.length > 0 && <span style={{ flex: "1 1 100%", display: "inline-flex" }}><span style={{ background: TM.bgAlt, color: PD.sub, borderRadius: 999, padding: "3px 10px", fontSize: 13, fontWeight: 800 }}>
+              Old code{oldCodes.length === 1 ? "" : "s"} {oldCodes.join(", ")} still work{oldCodes.length === 1 ? "s" : ""}</span></span>}
           </div>
           {/* Step guide: the next step for the next meet */}
           {(() => {
@@ -6579,6 +6773,69 @@ ${html}</body></html>`);
           try { localStorage.setItem("swim-teams", JSON.stringify(list)); } catch (_) {}
           if (currentUser) rtdb.ref("users/" + currentUser.uid + "/swimTeams").set(list).catch(console.error);
         }
+        function storeSwimAthletes(list) {
+          setSwimAthletes(list);
+          try { localStorage.setItem("swim-athletes", JSON.stringify(list)); } catch (_) {}
+          if (currentUser) rtdb.ref("users/" + currentUser.uid + "/swimAthletes").set(list).catch(console.error);
+        }
+        // My own coach team (swimCoaches/{uid} and swimTeams/{code}), so the Swim teams
+        // page can join it with the same team there: one team, one swimmer list.
+        const [swimLibReady, setSwimLibReady] = useState(false);       // the account's swimmers are loaded
+        const [swimCoachMe, setSwimCoachMe] = useState(null);
+        const [swimCoachTeam, setSwimCoachTeam] = useState(null);
+        const swimUid = currentUser && currentUser.uid;
+        useEffect(() => {
+          if (!swimUid) { setSwimCoachMe(null); return; }
+          const ref = rtdb.ref("swimCoaches/" + swimUid);
+          const fn = s => setSwimCoachMe(s.val() || {});
+          ref.on("value", fn, () => setSwimCoachMe(null));
+          return () => ref.off("value", fn);
+        }, [swimUid]);
+        const swimCoachCode = (swimCoachMe && swimCoachMe.teamCode) || "";
+        const swimCoachOld = asList(swimCoachMe && swimCoachMe.oldCodes);
+        useEffect(() => {
+          if (!swimCoachCode) { setSwimCoachTeam(null); return; }
+          const ref = rtdb.ref("swimTeams/" + swimCoachCode);
+          const fn = s => setSwimCoachTeam(s.val() || null);
+          ref.on("value", fn, () => setSwimCoachTeam(null));
+          return () => ref.off("value", fn);
+        }, [swimCoachCode]);
+        const swimOwnTeam = swimCoachCode ? swimTeamLib.find(t => t.mine && (t.globalCode === swimCoachCode || swimCoachOld.includes(t.globalCode))) : null;
+        function setSwimCoachRoster(rows) {
+          setSwimCoachMe(m => ({ ...(m || {}), roster: rows }));
+          if (swimUid) rtdb.ref("swimCoaches/" + swimUid + "/roster").set(rows).catch(console.error);
+        }
+        // Join the Swim teams entry `t` with my coach team.
+        function joinSwimOwnTeam(t) {
+          if (!swimCoachCode || !t) return;
+          const tm = swimCoachTeam || {};
+          persistSwimTeams(swimTeamLib.map(x => x.code === t.code ? { ...x, globalCode: swimCoachCode, mine: true, name: tm.name || x.name, color: tm.color || x.color } : x));
+          const r = swimReconcileTeam(swimAthletes, asList(swimCoachMe && swimCoachMe.roster), t.code, true);
+          storeSwimAthletes(r.athletes);
+          setSwimCoachRoster(r.roster);
+        }
+        // Swim teams page edits to my own team go onto the roster too.
+        function saveSwimAthletesFromTeams(list) {
+          if (swimOwnTeam) { const rows = swimPushAthleteEdits(asList(swimCoachMe && swimCoachMe.roster), swimAthletes, list, swimOwnTeam.code); if (rows) setSwimCoachRoster(rows); }
+          storeSwimAthletes(list);
+        }
+        // Keep the two the same: after a code change, and whenever the roster changes.
+        const swimOwnKey = swimOwnTeam ? swimOwnTeam.code + "|" + swimAthletes.filter(a => sameTeam(a.team, swimOwnTeam.code)).map(a => a.id).sort().join(",") : "";
+        const swimRosterKey = swimStableJson(asList(swimCoachMe && swimCoachMe.roster));
+        useEffect(() => {
+          if (!swimLibReady || !swimUid || !swimOwnTeam || !swimCoachCode) return;
+          if (swimOwnTeam.globalCode !== swimCoachCode) {
+            // The code changed: my own team follows. Its short code here follows too when it was the old code.
+            const oldG = swimOwnTeam.globalCode, mv = sameTeam(swimOwnTeam.code, oldG) && !swimTeamLib.some(x => x !== swimOwnTeam && sameTeam(x.code, swimCoachCode));
+            persistSwimTeams(swimTeamLib.map(x => x === swimOwnTeam ? { ...x, globalCode: swimCoachCode, code: mv ? swimCoachCode : x.code } : x));
+            if (mv) storeSwimAthletes(swimAthletes.map(a => sameTeam(a.team, swimOwnTeam.code) ? { ...a, team: swimCoachCode } : a));
+            return;
+          }
+          const roster = asList(swimCoachMe && swimCoachMe.roster);
+          const r = swimReconcileTeam(swimAthletes, roster, swimOwnTeam.code, false);
+          if (swimStableJson(r.athletes) !== swimStableJson(swimAthletes)) storeSwimAthletes(r.athletes);
+          if (swimStableJson(r.roster) !== swimStableJson(roster)) setSwimCoachRoster(r.roster);
+        }, [swimLibReady, swimUid, swimCoachCode, swimOwnKey, swimRosterKey, swimOwnTeam && swimOwnTeam.globalCode]);
         
         const [swimAddSwimmerEvt, setSwimAddSwimmerEvt] = useState(null);
         const [swimNewSwimmerForm, setSwimNewSwimmerForm] = useState({ name:"", team:"", seedTime:"" });
@@ -7379,6 +7636,7 @@ ${html}</body></html>`);
         useEffect(() => {
           const unsub = auth.onAuthStateChanged(async user => {
             setCurrentUser(user);
+            if (!user) setSwimLibReady(false);
             if (user) {
               try {
                 const snap = await rtdb.ref("users/" + user.uid).once("value");
@@ -7429,6 +7687,7 @@ ${html}</body></html>`);
                   try { const c = JSON.parse(localStorage.getItem("swim-athletes") || "[]"); if (c.length) rtdb.ref("users/" + user.uid + "/swimAthletes").set(c).catch(() => {}); } catch (_) {}
                 }
 
+                setSwimLibReady(true);
                 if (data.swimArchive && asList(data.swimArchive).length > 0) {
                   const ar = asList(data.swimArchive);
                   setSwimArchive(ar); try { localStorage.setItem("swim-archive", JSON.stringify(ar)); } catch (_) {}
@@ -11421,7 +11680,8 @@ ${html}</body></html>`);
                     )}
                     {swimView === "athletes" && (
                       <div style={{ padding: "10px 0 20px" }}>
-                        <SwimTeamsView teams={swimTeamLib} saveTeams={persistSwimTeams} athletes={swimAthletes} saveAthletes={persistSwimAthletes} onOpenFiles={() => setSwimView("files")} />
+                        <SwimTeamsView teams={swimTeamLib} saveTeams={persistSwimTeams} athletes={swimAthletes} saveAthletes={saveSwimAthletesFromTeams} onOpenFiles={() => setSwimView("files")}
+                          coach={swimCoachCode && swimCoachTeam ? { code: swimCoachCode, team: swimCoachTeam, n: asList(swimCoachMe && swimCoachMe.roster).length } : null} onJoin={joinSwimOwnTeam} />
                       </div>
                     )}
 

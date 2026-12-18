@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-18: one team, and a team code you can change
+
+On the test copy only (branch claude/project-thread-krs5vd). Not live yet.
+
+- **One team:** when a team in Swim teams has the same code or name as the coach's own team, a gold card shows both badges ("Cooper Cyclones is in two places") with a "Join into one team" button. Joining links them: same swimmer twice is kept once, and blanks fill in both ways (USA ID, group and the rest from the roster; swimmers only in Swim teams go onto the roster). Times stay with each swimmer.
+- **After joining:** the team sits at the top of Swim teams in green with "★ Your team". Roster edits show in Swim teams, edits in Swim teams go onto the roster, and a swimmer the coach takes off the roster leaves Swim teams unless they have times (then they stay, marked as left).
+- **Change team code:** the coach's code card has a round pencil "Change" button. The new page has four letter boxes that turn green when the code is free or red when it's taken, and three cards on what happens: invites stay with you, the old code keeps pointing to you (nobody else can take it), and past meet files keep the old code. "Keep" and "Save" buttons at the bottom.
+- **Old codes:** a small "Old code COOP still works" pill sits under the code. A host who types an old code gets the team under its new code. The host's own joined team follows the new code.
+- **Not built:** the mockup's "hosts saved your team" count. The app can't see other hosts' team lists without new tracking.
+- **Database rules:** no change needed. Old and new codes are written by the team's owner.
+- **Tests:** 7 new checks in tests/hytek (32 pass). Phone-size runs of both flows with made-up swimmers, no page errors.
+
 ## 2026-12-18: swimmer details like Meet Manager and Team Manager
 
 Live on swimmeet.studio Dec 18, 2026.
