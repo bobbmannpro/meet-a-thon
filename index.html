@@ -2578,7 +2578,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         const [f, setF] = useState({ code5: "", name: "", abbr: "", email: "", color: SWIM_TEAM_COLORS[(teams.length + 1) % SWIM_TEAM_COLORS.length] });
         const [found, setFound] = useState(null);            // null, "looking", "none", "error", or the team
         useEffect(() => {
-          if (how !== "code" || f.code5.length !== 5) { setFound(null); return; }
+          if (how !== "code" || f.code5.length !== SWIM_CODE_LEN) { setFound(null); return; }
           setFound("looking");
           let live = true;
           rtdb.ref("swimTeams/" + f.code5).once("value").then(s => { if (live) setFound(s.exists() ? s.val() : "none"); }).catch(() => { if (live) setFound("error"); });
@@ -2601,7 +2601,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
             <div style={{ fontWeight: 900, fontSize: 19 }}>{title}</div>
             <div style={{ display: "flex", gap: 8 }}>{howTile("code", "lock", "Team code")}{howTile("email", "mail", "Coach's email")}</div>
             {how === "code" ? (<>
-              <div><span style={TM_LABEL}>The 5-letter code from their coach</span><SwimCodeBoxes value={f.code5} onChange={v => setF(x => ({ ...x, code5: v }))} size={44} /></div>
+              <div><span style={TM_LABEL}>The 4-letter code from their coach</span><SwimCodeBoxes value={f.code5} onChange={v => setF(x => ({ ...x, code5: v }))} size={44} /></div>
               {found === "looking" && <div style={TM_CAPTION}>Looking it up…</div>}
               {found === "none" && <div style={{ ...TM_CAPTION, color: TM.live, fontWeight: 800 }}>No team has that code. Check the letters with the coach.</div>}
               {found === "error" && <div style={{ ...TM_CAPTION, color: TM.live, fontWeight: 800 }}>Couldn't look it up. The database needs one rules update first.</div>}
@@ -3604,7 +3604,8 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
       }
 
       // ── 2026-12-17 Meets run inside the app ─────────────────────────────────
-      // Coaches save their team once and get a 5-letter team code. A host saves
+      // Coaches save their team once and pick a 4-letter team code (most teams
+      // already go by a 4-letter acronym; first come, first served). A host saves
       // teams by coach email or team code; inviting a saved team puts the meet in
       // that coach's app. Database paths (rules: swimmeet-rules file, his console):
       //   swimTeams/{CODE}            { code, name, abbr, color, ownerUid, at }  the team code book
@@ -3614,11 +3615,29 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
       //   swimInvites/{id}            + reply { v: accepted|declined, at }, changes/{cid} (scratch / add)
       //   swimMeetPub/{meetUid}       { hostUid, at, meet, lateAdds, resultsAt }  program and results for coaches
       const SWIM_TEAM_COLORS = ["#0A64B0", "#D0021B", "#04613F", "#6B3FD1", "#D9480F", "#0E8A7A", "#C2255C", "#01386B"];
-      function swimNewTeamCode() {
-        const a = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; let s = "";
-        try { crypto.getRandomValues(new Uint8Array(5)).forEach(b => { s += a[b % a.length]; }); }
-        catch (_) { for (let i = 0; i < 5; i++) s += a[Math.floor(Math.random() * a.length)]; }
-        return s;
+      const SWIM_CODE_LEN = 4;
+      // A team's 4-letter code from its name: the acronym when the name has 4+ words,
+      // otherwise letters taken from each word in turn ("Cooper Cyclones" → COCY,
+      // "Sharks" → SHAR, "North Texas Swim" → NOTS).
+      function swimCodeFrom(name) {
+        const w = String(name || "").toUpperCase().replace(/[^A-Z0-9 ]/g, "").split(/\s+/).filter(Boolean);
+        if (!w.length) return "";
+        if (w.length >= SWIM_CODE_LEN) return w.slice(0, SWIM_CODE_LEN).map(x => x[0]).join("");
+        const take = w.map(() => 0); let n = 0, moved = true;
+        while (n < SWIM_CODE_LEN && moved) { moved = false; for (let i = 0; i < w.length && n < SWIM_CODE_LEN; i++) if (take[i] < w[i].length) { take[i]++; n++; moved = true; } }
+        return w.map((x, i) => x.slice(0, take[i])).join("");
+      }
+      // Other codes to offer when the one a coach wants is taken: other mixes of
+      // the name's letters first, then the first 3 letters and a number.
+      function swimCodeOptions(name, want) {
+        const w = String(name || "").toUpperCase().replace(/[^A-Z0-9 ]/g, "").split(/\s+/).filter(Boolean);
+        const out = [], add = c => { if (c && c.length === SWIM_CODE_LEN && c !== want && !out.includes(c)) out.push(c); };
+        const acr = w.map(x => x[0]).join("");
+        if (w.length >= 2) { add((acr + w[w.length - 1].slice(1)).slice(0, 4)); add((w[0].slice(0, 2) + w[w.length - 1].slice(0, 2))); add((acr.slice(0, -1) + w[w.length - 1].slice(0, 2)).slice(0, 4)); }
+        const all = w.join(""); for (let i = 1; i + 3 <= all.length && out.length < 4; i++) add(all[0] + all.slice(i, i + 3));
+        const base = String(want || swimCodeFrom(name) || "TEAM").slice(0, 3);
+        for (let d = 2; d <= 9; d++) add(base + d);
+        return out;
       }
       function swimEmailKey(email) { return String(email || "").trim().toLowerCase().replace(/\./g, ","); }
       function swimAbbrOf(name) {
@@ -3679,29 +3698,30 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         return { text: out.join("\r\n") + "\r\n", swims: n };
       }
 
-      // Five letter boxes for a team code.
-      function SwimCodeBoxes({ value, onChange, size = 46 }) {
+      // Letter boxes for a team code (4; an older 5-letter code still shows whole).
+      function SwimCodeBoxes({ value, onChange, size = 46, border }) {
         const refs = useRef([]);
         const v = String(value || "").toUpperCase();
+        const N = onChange ? SWIM_CODE_LEN : Math.max(SWIM_CODE_LEN, v.length);
         const box = { width: size, height: size + 8, borderRadius: 10, border: `2px solid ${TM.line}`, background: "#FFFFFF", fontSize: size * 0.5, fontWeight: 900,
           textAlign: "center", color: TM.ink, padding: 0, boxSizing: "border-box", fontFamily: "inherit" };
         if (!onChange) return (
           <span style={{ display: "inline-flex", gap: 5 }} aria-label={`Team code ${v.split("").join(" ")}`}>
-            {Array.from({ length: 5 }, (_, i) => <span key={i} aria-hidden="true" style={{ ...box, display: "inline-flex", alignItems: "center", justifyContent: "center", borderColor: TM.swim }}>{v[i] || ""}</span>)}
+            {Array.from({ length: N }, (_, i) => <span key={i} aria-hidden="true" style={{ ...box, display: "inline-flex", alignItems: "center", justifyContent: "center", borderColor: TM.swim }}>{v[i] || ""}</span>)}
           </span>);
         const set = (i, ch) => {
           const clean = ch.toUpperCase().replace(/[^A-Z0-9]/g, "");
-          if (clean.length > 1) { onChange(clean.slice(0, 5)); const k = Math.min(4, clean.length); refs.current[k] && refs.current[k].focus(); return; }
-          const arr = v.padEnd(5, " ").split(""); arr[i] = clean || " ";
+          if (clean.length > 1) { onChange(clean.slice(0, N)); const k = Math.min(N - 1, clean.length); refs.current[k] && refs.current[k].focus(); return; }
+          const arr = v.padEnd(N, " ").split("").slice(0, N); arr[i] = clean || " ";
           onChange(arr.join("").replace(/\s+$/, ""));
-          if (clean && i < 4 && refs.current[i + 1]) refs.current[i + 1].focus();
+          if (clean && i < N - 1 && refs.current[i + 1]) refs.current[i + 1].focus();
         };
         return (
           <span style={{ display: "inline-flex", gap: 5 }}>
-            {Array.from({ length: 5 }, (_, i) => (
+            {Array.from({ length: N }, (_, i) => (
               <input key={i} ref={el => { refs.current[i] = el; }} value={(v[i] || "").trim()} onChange={e => set(i, e.target.value)} aria-label={`Team code letter ${i + 1}`}
                 onKeyDown={e => { if (e.key === "Backspace" && !(v[i] || "").trim() && i > 0) refs.current[i - 1].focus(); }}
-                autoCapitalize="characters" autoComplete="off" spellCheck={false} inputMode="text" style={box} />
+                autoCapitalize="characters" autoComplete="off" spellCheck={false} inputMode="text" style={{ ...box, borderColor: border || TM.line }} />
             ))}
           </span>);
       }
@@ -4036,7 +4056,8 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         const [invs, setInvs] = useState({});                 // inviteId → record
         const [pubs, setPubs] = useState({});                 // meetUid → published meet
         const [page, setPage] = useState({ kind: "home" });
-        const [form, setForm] = useState({ name: "", color: SWIM_TEAM_COLORS[0] });
+        const [form, setForm] = useState({ name: "", color: SWIM_TEAM_COLORS[0], code: "", codeEdited: false });
+        const [avail, setAvail] = useState({ s: null, opts: [] });   // team code check: null, looking, free, taken, error
         const [busy, setBusy] = useState(false);
         const [msg, setMsg] = useState(null);
         const [copied, setCopied] = useState(false);
@@ -4099,16 +4120,40 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         const myCode = (team && team.abbr) || code || "";
         const color = (team && team.color) || TM.swim;
 
+        // The code the coach is picking: follows the team name until they type their own.
+        const wantCode = (form.codeEdited ? form.code : swimCodeFrom(form.name)).toUpperCase();
+        useEffect(() => {
+          if (code || wantCode.length !== SWIM_CODE_LEN) { setAvail({ s: null, opts: [] }); return; }
+          let live = true; setAvail({ s: "looking", opts: [] });
+          const t = setTimeout(async () => {
+            try {
+              const s = await rtdb.ref("swimTeams/" + wantCode).once("value");
+              if (!live) return;
+              if (!s.exists() || (s.val() && s.val().ownerUid === uid)) { setAvail({ s: "free", opts: [] }); return; }
+              const opts = [];
+              for (const c of swimCodeOptions(form.name, wantCode)) {
+                if (opts.length >= 3) break;
+                const o = await rtdb.ref("swimTeams/" + c).once("value"); if (!live) return;
+                if (!o.exists()) opts.push(c);
+              }
+              setAvail({ s: "taken", opts });
+            } catch (e) { if (live) setAvail({ s: "error", opts: [] }); }
+          }, 350);
+          return () => { live = false; clearTimeout(t); };
+        }, [code, wantCode, uid]);
         async function createTeam() {
           const name = form.name.trim(); if (!name || !uid) return;
+          const c = wantCode; if (c.length !== SWIM_CODE_LEN) return;
           setBusy(true); setMsg(null);
           try {
-            let c = null;
-            for (let i = 0; i < 6 && !c; i++) { const t = swimNewTeamCode(); const s = await rtdb.ref("swimTeams/" + t).once("value"); if (!s.exists()) c = t; }
-            if (!c) throw new Error("Try again.");
-            await rtdb.ref("swimTeams/" + c).set({ code: c, name, abbr: swimAbbrOf(name) || c.slice(0, 4), color: form.color, ownerUid: uid, at: Date.now() });
+            const s = await rtdb.ref("swimTeams/" + c).once("value");
+            if (s.exists() && !(s.val() && s.val().ownerUid === uid)) { setAvail(a => ({ ...a, s: "taken" })); setBusy(false); return; }
+            await rtdb.ref("swimTeams/" + c).set({ code: c, name, abbr: c, color: form.color, ownerUid: uid, at: Date.now() });
             await rtdb.ref("swimCoaches/" + uid).update({ teamCode: c });
-          } catch (e) { setMsg({ ok: false, text: "Couldn't save your team. " + dbErr(e) }); }
+          } catch (e) {
+            if (e && /permission/i.test(e.message || e.code || "")) { setAvail(a => ({ ...a, s: "taken" })); setMsg({ ok: false, text: "Another team just took " + c + ". Pick another code." }); }
+            else setMsg({ ok: false, text: "Couldn't save your team. " + dbErr(e) });
+          }
           setBusy(false);
         }
         async function shareCode() {
@@ -4146,12 +4191,31 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
                 <input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="Sharks Swim Club" aria-label="Team name"
                   style={{ width: "100%", background: "#FFFFFF", border: `2px solid ${TM.line}`, borderRadius: 12, padding: "10px 12px", color: TM.ink, fontSize: 17, boxSizing: "border-box", minHeight: 50 }} /></label>
               <div><span style={TM_LABEL}>Team colour</span><SwimColorPick value={form.color} onChange={c => setForm(f => ({ ...f, color: c }))} /></div>
+              <div data-tip="coach-pick-code">
+                <span style={TM_LABEL}>Team code · 4 letters, like your team's short name</span>
+                <SwimCodeBoxes value={wantCode} onChange={v => setForm(f => ({ ...f, code: v, codeEdited: true }))} size={46}
+                  border={avail.s === "free" ? TM.run : avail.s === "taken" ? TM.live : undefined} />
+                <div aria-live="polite" style={{ minHeight: 22, marginTop: 6, fontSize: 15, fontWeight: 800 }}>
+                  {wantCode.length < SWIM_CODE_LEN && form.name.trim() && <span style={{ color: PD.sub }}>Type 4 letters or numbers.</span>}
+                  {avail.s === "looking" && <span style={{ color: PD.sub }}>Checking {wantCode}…</span>}
+                  {avail.s === "free" && <span style={{ color: TM.run, display: "inline-flex", alignItems: "center", gap: 6 }}><PdIcon name="check" size={18} width={3} />{wantCode} is yours if you save now</span>}
+                  {avail.s === "error" && <span style={{ color: TM.live }}>Couldn't check the code. Check your connection.</span>}
+                  {avail.s === "taken" && <span style={{ color: TM.live, display: "inline-flex", alignItems: "center", gap: 6 }}><PdIcon name="close" size={18} width={3} />Another team has {wantCode}.{avail.opts.length ? " Tap one that's free:" : " Try other letters."}</span>}
+                </div>
+                {avail.s === "taken" && avail.opts.length > 0 && (
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
+                    {avail.opts.map(o => (
+                      <button key={o} onClick={() => setForm(f => ({ ...f, code: o, codeEdited: true }))} aria-label={"Use " + o}
+                        style={{ minHeight: 48, padding: "0 14px", borderRadius: 12, border: `3px solid ${TM.run}`, background: "#E3F4EA", color: TM.ink, fontSize: 19, fontWeight: 900, letterSpacing: 3, cursor: "pointer" }}>{o}</button>))}
+                  </div>)}
+              </div>
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <SwimTeamRingBadge code={swimAbbrOf(form.name) || "?"} color={form.color} size={46} />
+                <SwimTeamRingBadge code={wantCode || "?"} color={form.color} size={46} />
                 <span style={{ fontWeight: 900, fontSize: 18 }}>{form.name.trim() || "Your team"}</span>
               </div>
-              <button onClick={createTeam} disabled={busy || !form.name.trim()} style={{ ...btnStyle(TM.run), width: "100%", minHeight: 58, fontSize: 19, opacity: busy || !form.name.trim() ? 0.5 : 1, gap: 8 }}>
-                <PdIcon name="check" size={22} width={3} />{busy ? "Saving…" : "Save team and get my code"}</button>
+              {(() => { const go = !busy && form.name.trim() && avail.s === "free"; return (
+              <button onClick={createTeam} disabled={!go} style={{ ...btnStyle(TM.run), width: "100%", minHeight: 58, fontSize: 19, opacity: go ? 1 : 0.5, gap: 8 }}>
+                <PdIcon name="check" size={22} width={3} />{busy ? "Saving…" : "Save team and code"}</button>); })()}
             </div>
           </div>);
 
@@ -5406,7 +5470,7 @@ ${html}</body></html>`);
         const ex = (label) => <><PdIcon name="download" size={20} /> {label}</>;
         const STEP_C = who === "coach" ? [TM.run, TM.swim, PD.teams, PD.breast, TM.navy, PD.past] : [TM.swim, PD.breast, TM.run, TM.navy, TM.live, PD.past];
         const steps = who === "coach"
-          ? [["1", "Set up your team", "My team on Home: name, color, your 5-letter code."], ["2", "Accept the meet", "It shows up in My team. Tap Accept."], ["3", "Add swimmers", "Age group and girls/boys fill in by themselves."], ["4", "Submit to the meet", "Change it any time until the deadline."], ["5", "Meet day", "Your heats and lanes. Scratch, or ask to add."], ["6", "Results", "Whole meet or your team. PDF, labels, Hy-Tek file."]]
+          ? [["1", "Set up your team", "My team on Home: name, color, your 4-letter code."], ["2", "Accept the meet", "It shows up in My team. Tap Accept."], ["3", "Add swimmers", "Age group and girls/boys fill in by themselves."], ["4", "Submit to the meet", "Change it any time until the deadline."], ["5", "Meet day", "Your heats and lanes. Scratch, or ask to add."], ["6", "Results", "Whole meet or your team. PDF, labels, Hy-Tek file."]]
           : [["1", "Set up the meet", "Name, date, pool and events."], ["2", "Tick the teams", "Coaches in the app get it right away. Others get an email link."], ["3", "Entries come in", "They seed by themselves. Watch the ring on Home."], ["4", "Print", "Program, psych sheet, lane sheets, team lists."], ["5", "Run the meet", "Race tab, or enter times by event or by lane."], ["6", "Send results", "One tap. Coaches get the PDF, labels and Hy-Tek file."]];
         return (
           <div>

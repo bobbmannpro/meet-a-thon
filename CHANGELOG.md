@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-18: team codes are 4 letters
+
+Side branch only; not live.
+
+- **Coaches pick their code:** when a coach sets up their team, a row of 4 letter boxes fills in from the team name (Cooper Cyclones → COCY, Sharks → SHAR) and they can type their team's own short name instead. A green tick says the code is free; Save stays off until it is.
+- **Two teams, same letters:** first come, first served. If another team already has those 4 letters, the boxes turn red, it says which code is taken, and up to 3 free codes show as buttons to tap (other mixes of the name's letters, then the first 3 letters and a number, like COC2). A save that loses a race to another coach says so and asks for another code.
+- **Hosts:** Add a team takes the 4-letter code from the coach. The team's badge shows the same 4 letters.
+- **Older codes:** a team made with a 5-letter code still shows its code, but hosts can now only type 4 letters.
+- **Database rules:** no change needed; the rules never checked the code's length.
+
 ## 2026-12-18: step guide and picture how-to (walkthrough mockups 1, 2 and 3)
 
 Live on swimmeet.studio Dec 18, 2026.
