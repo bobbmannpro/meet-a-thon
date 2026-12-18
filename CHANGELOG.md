@@ -2,7 +2,7 @@
 
 ## 2026-12-18: swimmer details like Meet Manager and Team Manager
 
-Side branch only; not live.
+Live on swimmeet.studio Dec 18, 2026.
 
 - **Roster:** each swimmer is a row with a shape for girl (pink circle) or boy (blue square) and their age inside, their group's colour dot, and a green "USA ID" or red "No USA ID" badge. A search box and group chips (plus "No USA ID") narrow the list. The header counts who still needs a USA ID.
 - **Swimmer page:** tap a swimmer for four colour cards that open and close from a round button that stays put: Name (legal first, middle initial, last, goes by), Swimmer (girl or boy, birthday, age worked out), USA Swimming (USA ID with a Build ID button, citizen, active or inactive, meet status), Team (group, subgroup, date started, school year, second club). No family or health fields.
