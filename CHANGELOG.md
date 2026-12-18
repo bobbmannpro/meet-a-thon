@@ -10,8 +10,8 @@
 - **Results:** hosts press Send results to coaches. Coaches get Whole meet / My team with age, gender and event filters, places and best times, plus PDF, Labels and a Hy-Tek results file (.cl2, checked by a new test that reads it back).
 - **Enter times:** scratched lanes show "Scratched · no time needed" with Undo; Enter moves to the next time box.
 - **Step lists:** the coach and host steps on Import & export are rewritten for the in-app flow; files are only for other programs.
-- **Needs before it works live:** the new database rules (swimTeams, swimCoaches, swimInviteIndex, swimMeetPub, and the swimInvites block updated). Phone alerts are a switch that waits for a sender service.
-- Side branch only; not live.
+- **Database rules:** published to the live database Dec 18, 2026 (swimTeams, swimCoaches, swimInviteIndex, swimMeetPub, and the swimInvites block updated), then tested live with made-up records (19 of 19 as designed, all test records deleted). Phone alerts are a switch that waits for a sender service.
+- Live on swimmeet.studio Dec 18, 2026.
 
 ## 2026-12-17: app sign-in never sits silent (app 1.3)
 
