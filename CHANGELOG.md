@@ -2,7 +2,7 @@
 
 ## 2026-12-18: phone back button goes back inside the app (app 1.4)
 
-Not live yet: the page change waits on a yes, and app 1.4 is a new install file.
+Live on swimmeet.studio Dec 18, 2026. App 1.4 is a new install file.
 
 - **Back button:** in the Swim Meet Studio Android app, the phone's back button now closes an open panel first (tips, how-to video, meet-day changes, ready-made meets, add event, live panel, role picker and the rest), then goes back one page (host tabs, profile and admin, coach pages, invite steps, Create account to Sign in). It only leaves the app from the first page.
 - **How:** the page keeps a list of what's open and which pages you came through (`window.swimmeetBack`). The app asks the page first and leaves only when the page says there is nothing to go back to. Tapping a page's own home button clears the list, so back never jumps forward again.
