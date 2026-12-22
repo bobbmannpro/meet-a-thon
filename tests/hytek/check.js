@@ -164,6 +164,55 @@ for (const [n, t] of [["hy3", hy3], ["cl2", cl2]]) {
   check("host edits to other teams leave the roster alone", A.swimPushAthleteEdits(j.roster, j.athletes, j.athletes.map(a => a.id === "x1" ? { ...a, dob: "2015-01-01" } : a), "COOP") === null, "roster changed");
 }
 
+// 11. Gaps from the Dec 15 test run: nicknames, relays in entries files, relays in the results file.
+{
+  // .cl2 D3 carries the preferred name and long USA ID; the swim keeps its legal name.
+  const D1 = ("D1F  777" + "Riverly".padEnd(20) + "Katherine".padEnd(20) + "Kate".padEnd(20) + "J" + "071514KATJRIVE".padEnd(14)).padEnd(88) + "07152014" + " 12";
+  const tm = A.parseHytekHy3("A107\nC1FAKE  Fake Team\n" + D1 + "\n");
+  const meet = { meetName: "Nick Dash", date: "2027-01-07", pool: "25y", teams: [{ code: "FAKE", name: "Fake Team" }], meetEntries: [{ id: "e1", name: "Kate Riverly", firstName: "Kate", lastName: "Riverly", legalFirst: "Katherine", pref: "Kate", usaId: "071514KATJRIVE", team: "FAKE", gender: "Girls", dob: "2014-07-15" }],
+    events: [{ eventNum: 1, distance: 50, stroke: "Freestyle", gender: "Girls", minAge: 11, maxAge: 12, heats: [{ heatNum: 1, lanes: [{ lane: 4, name: "Kate Riverly", firstName: "Kate", lastName: "Riverly", team: "FAKE", entryId: "e1", age: 12, finalMs: 34120 }] }] }] };
+  const sw = A.parseSdifResults(A.meetResultsCl2(meet).text).swims[0] || {};
+  check(".cl2 D3 gives the preferred name and USA ID, name stays legal", sw.pref === "Kate" && sw.usaId === "071514KATJRIVE" && sw.name === "Katherine Riverly", JSON.stringify(sw));
+  const lib1 = A.addAthletesToLibrary([], tm.athletes).athletes;
+  const lib2 = A.addSwimsToAthletes(lib1, [sw]);
+  check("Team Manager swimmer + results file = one swimmer (nickname)", lib2.athletes.length === 1 && lib2.created === 0 && lib2.athletes[0].results.length === 1, JSON.stringify(lib2.athletes.map(a => a.name)));
+  // No USA ID: legal first name on the profile still matches the results file's name.
+  const ben = { name: "Ben Tide", firstName: "Ben", legalFirst: "Benjamin", lastName: "Tide", team: "COOP", gender: "Boys", dob: "2015-02-03" };
+  const lib3 = A.addAthletesToLibrary([], [ben]).athletes;
+  const swims = [{ name: "Benjamin Tide", firstName: "Benjamin", lastName: "Tide", team: "COOP", gender: "Boys", dob: "2015-02-03", distance: 25, stroke: "Freestyle", course: "25y", timeMs: 19000, date: "2026-06-01" },
+    { name: "Bella Tide", firstName: "Bella", lastName: "Tide", team: "COOP", gender: "Girls", dob: "2017-05-05", distance: 25, stroke: "Freestyle", course: "25y", timeMs: 25000, date: "2026-06-01" },
+    { name: "Ben Tide", firstName: "Ben", lastName: "Tide", team: "COOP", gender: "Boys", dob: "2011-09-09", distance: 50, stroke: "Freestyle", course: "25y", timeMs: 33000, date: "2026-06-01" }];
+  const lib4 = A.addSwimsToAthletes(lib3, swims);
+  check("legal first name matches; a sister and a same-name swimmer with another birthday stay apart", lib4.athletes.length === 3 && lib4.athletes.find(a => a.legalFirst === "Benjamin").results.length === 1, JSON.stringify(lib4.athletes.map(a => [a.name, a.dob, a.results.length])));
+
+  // Team Manager entries export: a relay is F1 (no F2 after it) and an F3 line of legs.
+  const d1 = (id, last, first, g) => ("D1" + g + String(id).padStart(5) + last.padEnd(20) + first.padEnd(20)).padEnd(88) + "01012015" + " 11";
+  const f1 = ("F1FAKE A   0" + "FFF   100A 11 12").padEnd(38) + "  8 " + "       0Y  101.70Y";
+  const legs = [[11, "Lane", "F1"], [12, "Pool", "F2"], [13, "Deck", "F3"], [14, "Wave", "F4"]].map(([id, n, L]) => "F" + String(id).padStart(5) + n.padEnd(5) + L).join("");
+  const ent = A.parseHytekHy3(["A107", "C1FAKE  Fake Team", d1(11, "Lane", "Ann", "F"), d1(12, "Pool", "Bea", "F"), d1(13, "Deck", "Cai", "F"), d1(14, "Wave", "Dee", "F"), f1, "F3" + legs, ""].join("\n"));
+  const rl = ent.relays[0] || {};
+  check(".hy3 entries file: relay with 4 legs and seed comes in", ent.relays.length === 1 && rl.letter === "A" && rl.eventLabel === "8" && rl.seedMs === 101700 && rl.stroke === "Freestyle Relay"
+    && rl.legs.map(a => a && a.firstName).join() === "Ann,Bea,Cai,Dee", JSON.stringify(rl));
+  const res = A.parseHytekHy3(A.parseHytekHy3 && (["A107", "C1FAKE  Fake Team", d1(11, "Lane", "Ann", "F"), f1, "F2F  109.71Y       0  2  1  3   3", "F3" + legs].join("\n")));
+  check(".hy3 results file: a swum relay is not an entry", res.relays.length === 0, JSON.stringify(res.relays));
+
+  // Results file: relays go out as E0 with an F0 for each leg.
+  const rmeet = { meetName: "Relay Dash", date: "2027-01-07", pool: "25y", teams: [{ code: "FAKE", name: "Fake Team" }, { code: "OTHR", name: "Other Team" }],
+    meetEntries: [11, 12, 13, 14].map((id, i) => ({ id: "m" + id, name: ["Ann Lane", "Bea Pool", "Cai Deck", "Dee Wave"][i], firstName: ["Ann", "Bea", "Cai", "Dee"][i], lastName: ["Lane", "Pool", "Deck", "Wave"][i], team: "FAKE", gender: "Girls", dob: "2015-01-01", age: 11 })),
+    relays: [{ id: "r1", eventNum: 8, team: "FAKE", letter: "A", legs: [11, 12, 13, 14].map(id => ({ id: "m" + id, name: "x", age: 11 })), seedMs: 101700 }],
+    events: [{ eventNum: 8, distance: 100, stroke: "Freestyle Relay", relay: true, gender: "Girls", minAge: 11, maxAge: 12, heats: [{ heatNum: 1, lanes: [
+      { lane: 3, name: "FAKE A", firstName: "FAKE", lastName: "A", team: "FAKE", entryId: "r1", legs: [11, 12, 13, 14].map(id => ({ id: "m" + id, name: "x", age: 11 })), seedMs: 101700, finalMs: 99870 },
+      { lane: 4, name: "OTHR A", firstName: "OTHR", lastName: "A", team: "OTHR", entryId: "r2", legs: [], finalMs: 98000 }] }] }] };
+  const rc = A.meetResultsCl2(rmeet), rlines = rc.text.split("\r\n").filter(Boolean);
+  const e0 = rlines.find(l => l.startsWith("E0") && l.slice(12, 18).trim() === "FAKE") || "", f0 = rlines.filter(l => l.startsWith("F0"));
+  check("results .cl2: relay E0 (letter, team, stroke, time, place) and 4 F0 legs in order", e0.charAt(11) === "A" && e0.charAt(25) === "6" && e0.slice(72, 80).trim() === "1:39.87" && e0.slice(92, 95).trim() === "2"
+    && f0.length === 4 && f0.map(l => l.slice(22, 50).trim()).join("|") === "Lane, Ann|Pool, Bea|Deck, Cai|Wave, Dee" && f0.map(l => l.charAt(78)).join("") === "1234" && f0[0].slice(65, 73) === "01012015"
+    && rlines.every(l => l.length === 160), `E0 "${e0.slice(0, 100)}"`);
+  check("results .cl2: whole meet has both teams; one team filters", rc.swims === 2 && A.meetResultsCl2(rmeet, "FAKE").swims === 1 && rlines.filter(l => l.startsWith("C1")).length === 2, String(rc.swims));
+  const rb = A.parseSdifResults(rc.text);
+  check("results .cl2 with relays still reads back (relay legs give birthdays)", rb.swims.length === 0 && rb.teams.length === 2, JSON.stringify(rb.teams));
+}
+
 fs.unlinkSync(tmp);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;

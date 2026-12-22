@@ -2679,17 +2679,38 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
       // team, gender, age, dob, distance, stroke, course, timeMs, place, date,
       // meetName, eventLabel, dq }. Swimmers are matched by name and team; new
       // ones are created. The same swim twice (same day and event) is skipped.
+      // Same swimmer under a nickname or legal first name? Team Manager files use
+      // the preferred name ("Ben"), results files the legal one ("Benjamin").
+      // Match on the USA ID, or the same last name with any of the first names
+      // (name, legal, preferred), unless birthdays or girl/boy disagree.
+      function swimSamePerson(a, x) {
+        const id = v => String(v || "").toUpperCase().replace(/[^A-Z0-9*]/g, "");
+        if (id(a.usaId) && id(x.usaId)) return id(a.usaId) === id(x.usaId);
+        if (a.dob && x.dob && a.dob !== x.dob) return false;
+        if (a.gender && x.gender && a.gender !== x.gender) return false;
+        const lastOf = p => normName(p.lastName || String(p.name || "").trim().split(/\s+/).slice(1).join(" "));
+        const firsts = p => new Set([p.firstName, p.legalFirst, p.pref, String(p.name || "").trim().split(/\s+/)[0]].map(normName).filter(Boolean));
+        if (normName(a.name) && normName(a.name) === normName(x.name)) return true;
+        if (!lastOf(a) || lastOf(a) !== lastOf(x)) return false;
+        const fa = firsts(a); return [...firsts(x)].some(f => fa.has(f));
+      }
+      // Fill a profile's name details (legal first, preferred, middle, USA ID) from a file.
+      function swimFillNames(a, x) {
+        let ch = false;
+        ["legalFirst", "pref", "middle", "usaId"].forEach(k => { if (x[k] && !a[k]) { a[k] = x[k]; ch = true; } });
+        return ch;
+      }
       function addSwimsToAthletes(athletes, swims) {
         const list = (athletes || []).map(a => ({ ...a, results: [...(a.results || [])] }));
         let added = 0, created = 0;
         swims.forEach(sw => {
-          const nm = normName(sw.name);
-          let a = list.find(x => normName(x.name) === nm && sameTeam(x.team, sw.team));
+          let a = list.find(x => sameTeam(x.team, sw.team) && swimSamePerson(x, sw));
           if (!a) {
             a = { id: newId("swa"), name: sw.name, firstName: sw.firstName || sw.name.split(" ")[0], lastName: sw.lastName || sw.name.split(" ").slice(1).join(" "),
               team: sw.team, gender: sw.gender || "", dob: sw.dob || null, age: sw.age || null, results: [], personalBests: {}, timeHistory: [] };
             list.push(a); created++;
           }
+          swimFillNames(a, sw);
           if (!a.dob && sw.dob) a.dob = sw.dob;
           if (!a.gender && sw.gender) a.gender = sw.gender;
           if (sw.age && (!a.ageOn || (sw.date || "") >= a.ageOn)) { a.age = sw.age; a.ageOn = sw.date || null; }
@@ -2711,9 +2732,13 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         const f = (l, a, n) => (l.substr(a - 1, n) || "").trim();
         const mdY = s => /^\d{8}$/.test(s) ? `${s.slice(4)}-${s.slice(0, 2)}-${s.slice(2, 4)}` : null;
         const t2ms = s => { const m = String(s).match(/^(?:(\d+):)?(\d+)\.(\d+)$/); return m ? ((+(m[1] || 0) * 60 + +m[2]) * 1000 + Math.round(+("0." + m[3]) * 1000)) : null; };
-        const nameOf = raw => { const [last, rest] = raw.split(","); const first = (rest || "").trim().split(/\s+/)[0] || ""; return { first, last: (last || "").trim(), name: `${first} ${(last || "").trim()}`.trim() }; };
-        let meetName = "", team = null;
-        const teams = [], swims = [], dobs = {};
+        const nameOf = raw => { const [last, rest] = raw.split(","); const r = (rest || "").trim().split(/\s+/), first = r[0] || "";
+          const mid = r.length > 1 && /^[A-Za-z]\.?$/.test(r[r.length - 1]) ? r[r.length - 1].charAt(0).toUpperCase() : "";
+          return { first, last: (last || "").trim(), name: `${first} ${(last || "").trim()}`.trim(), middle: mid }; };
+        let meetName = "", team = null, lastSwim = null;
+        const teams = [], swims = [], dobs = {}, prefs = {};
+        // One swimmer across their swims: legal name, team and birthday.
+        const who = s => [normName(s.legalFirst + " " + s.lastName), s.team, s.dob || ""].join("|");
         lines.forEach(l => {
           const rec = l.slice(0, 2);
           if (rec === "B1") meetName = f(l, 12, 30);
@@ -2730,15 +2755,29 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
             const stroke = SDIF_STROKES[+l.charAt(71)];
             if (!stroke) return;
             const timeMs = t2ms(finalRaw);
-            swims.push({ ...n, firstName: n.first, lastName: n.last, team, gender: l.charAt(65) === "F" ? "Girls" : "Boys", age: +f(l, 64, 2) || null,
+            const { middle, ...nm } = n;
+            swims.push(lastSwim = { ...nm, firstName: n.first, lastName: n.last, legalFirst: n.first, middle, usaId: f(l, 40, 12), team, gender: l.charAt(65) === "F" ? "Girls" : "Boys", age: +f(l, 64, 2) || null,
               dob: mdY(f(l, 56, 8)), distance: +f(l, 68, 4), stroke, course, timeMs: timeMs ? Math.round(timeMs / 10) * 10 : null,
               dq: /DQ/i.test(finalRaw), place: +f(l, 136, 3) || null, date: mdY(f(l, 81, 8)), meetName, eventLabel: f(l, 73, 4) });
+          } else if (rec === "D3" && lastSwim) {
+            // Long USA ID and preferred first name, for the swim above.
+            prefs[who(lastSwim)] = { usaId: f(l, 3, 14), pref: f(l, 17, 15) };
           } else if (rec === "F0") {
             const n = nameOf(f(l, 23, 28)), dob = mdY(f(l, 66, 8)) || mdY(f(l, 63, 8));
             if (dob) dobs[normName(n.name) + "|" + team] = dob;
           }
+          if (rec !== "D3" && rec !== "D0") lastSwim = null;
         });
-        swims.forEach(s => { if (!s.dob) s.dob = dobs[normName(s.name) + "|" + s.team] || null; });
+        swims.forEach(s => {
+          const p = prefs[who(s)] || {};
+          if (!s.dob) s.dob = dobs[normName(s.name) + "|" + s.team] || null;
+          if (p.usaId && p.usaId.length > (s.usaId || "").length) s.usaId = p.usaId;
+          if (!s.usaId) delete s.usaId;
+          if (!s.middle) delete s.middle;
+          // The name stays the legal one (labels use it); the preferred name rides along
+          // so the swimmer matches their Team Manager profile ("Ben" = "Benjamin").
+          if (p.pref && normName(p.pref) !== normName(s.first)) s.pref = p.pref;
+        });
         return { meetName, teams, swims };
       }
 
@@ -3893,7 +3932,8 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         return { ...m, teams: asList(m.teams), meetEntries: asList(m.meetEntries).map(e => ({ ...e, events: asList(e.events) })), relays: asList(m.relays),
           events: asList(m.events).map(ev => ({ ...ev, heats: asList(ev.heats).map(h => ({ ...h, lanes: asList(h.lanes) })) })) };
       }
-      // Hy-Tek results for Team Manager (SDIF .cl2): one team's individual swims.
+      // Hy-Tek results for Team Manager (SDIF .cl2): one team's swims (or every
+      // team's), individual swims as D0 lines and relays as E0 with an F0 per leg.
       function meetResultsCl2(meet, team) {
         const pad = (v, n, right) => { const t = String(v == null ? "" : v).slice(0, n); return right ? t.padStart(n) : t.padEnd(n); };
         const line = parts => { let l = ""; parts.forEach(([at, v]) => { l = l.padEnd(at); l = l.slice(0, at) + v + l.slice(at + v.length); }); return l.padEnd(160).slice(0, 160); };
@@ -3928,6 +3968,35 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
                 [128, pad(h.heatNum, 2, true)], [130, pad(l.lane, 2, true)], [135, pad(place, 3, true)]]));
               const pref = ent.pref && ent.pref !== legal ? ent.pref : "";
               if (uid || pref) out.push(line([[0, "D3"], [2, pad(uid, 14)], [16, pad(pref, 15)]]));
+              n++;
+            });
+          });
+          resultEvents(meet.events || []).filter(isRelayEv).forEach(ev => {
+            const lanes = (ev.heats || []).flatMap(h => (h.lanes || []).filter(l => l.name && (l.finalMs != null || l.dq)).map(l => ({ l, h })));
+            const ranked = lanes.filter(x => !x.l.dq && x.l.finalMs != null).sort((a, b) => a.l.finalMs - b.l.finalMs);
+            const evSex = /girl|women|female/i.test(ev.gender || "") ? "F" : /boy|men|male/i.test(ev.gender || "") ? "M" : "X";
+            const ageCode = (ev.minAge != null ? String(ev.minAge).padStart(2, "0") : "UN") + (ev.maxAge != null && ev.maxAge < 99 ? String(ev.maxAge).padStart(2, "0") : "OV");
+            const c = course(ev.course || meet.pool);
+            lanes.filter(x => x.l.team === t.code).forEach(({ l, h }) => {
+              const rel = (meet.relays || []).find(r => r.id === l.entryId) || {};
+              const letter = String(rel.letter || l.lastName || String(l.name).split(" ").pop() || "A").slice(0, 1).toUpperCase();
+              const legs = (l.legs && l.legs.length ? l.legs : rel.legs || []).map((g, i) => g && { ...g, i }).filter(Boolean);
+              const ents = legs.map(g => ({ g, ent: (meet.meetEntries || []).find(e => e.id === g.id) || (meet.meetEntries || []).find(e => e.name === g.name && e.team === t.code) || {} }));
+              const place = l.dq ? "" : String(ranked.findIndex(x => cutHundredth(x.l.finalMs) === cutHundredth(l.finalMs)) + 1);
+              const totAge = ents.reduce((s2, x) => s2 + (+(x.g.age || x.ent.age) || 0), 0);
+              out.push(line([[0, "E09"], [11, letter], [12, pad("  " + t.code, 6)], [18, pad(ents.length, 2, true)], [20, evSex], [21, pad(ev.distance, 4, true)],
+                [25, ev.stroke === "Medley Relay" || /medley/i.test(ev.stroke || "") ? "7" : "6"], [26, pad(evLabel(ev), 4, true)], [30, ageCode], [34, pad(totAge || "", 3, true)],
+                [37, mdy(meet.date) || today], [45, pad(l.seedMs ? tm(l.seedMs) : "NT", 8, true)], [53, c], [72, pad(l.dq ? "DQ" : tm(l.finalMs), 8, true)], [80, c],
+                [85, pad(h.heatNum, 2, true)], [87, pad(l.lane, 2, true)], [92, pad(place, 3, true)]]));
+              ents.forEach(({ g, ent }) => {
+                const nm = String(ent.name || g.name || "");
+                const last = ent.lastName || nm.split(" ").slice(1).join(" "), legal = ent.legalFirst || ent.firstName || nm.split(" ")[0];
+                const mid = ent.middle ? " " + String(ent.middle).slice(0, 1).toUpperCase() : "";
+                const uid = String(ent.usaId || "").toUpperCase().replace(/\s+/g, "");
+                const sex = ent.gender === "Girls" ? "F" : ent.gender === "Boys" ? "M" : (evSex === "X" ? "" : evSex);
+                out.push(line([[0, "F09"], [15, pad("  " + t.code, 6)], [21, letter], [22, pad(`${last}, ${legal}${mid}`, 28)], [50, pad(uid.slice(0, 12), 12)],
+                  [62, pad(String(ent.citizen || "USA").toUpperCase(), 3)], [65, mdy(ent.dob)], [73, pad(g.age || ent.age || "", 2, true)], [75, sex], [78, String(g.i + 1)]]));
+              });
               n++;
             });
           });
@@ -5739,8 +5808,8 @@ ${html}</body></html>`);
         const lines = text.split(/\r?\n/);
         const mdY = s => /^\d{8}$/.test(s) ? `${s.slice(4)}-${s.slice(0, 2)}-${s.slice(2, 4)}` : null;
         const t2ms = s => { const m = String(s).trim().match(/^(?:(\d+):)?(\d+)\.(\d\d)$/); return m ? ((+(m[1] || 0) * 60 + +m[2]) * 100 + +m[3]) * 10 : null; };
-        let meetName = "", date = null, team = "";
-        const teams = [], athletes = {}, swims = [], entries = [];
+        let meetName = "", date = null, team = "", relay = null;
+        const teams = [], athletes = {}, swims = [], entries = [], relays = [];
         for (let i = 0; i < lines.length; i++) {
           const l = lines[i], rec = l.slice(0, 2);
           if (rec === "B1") { meetName = l.slice(2, 47).trim(); const m = l.slice(47).match(/(\d{8})/); date = m ? mdY(m[1]) : null; }
@@ -5767,9 +5836,27 @@ ${html}</body></html>`);
               const tok = nx.slice(12).trim().split(/\s+/);
               swims.push({ ...a, ...base, course: { Y: "25y", S: "25m", L: "50m" }[nx.charAt(11)] || "25y", timeMs: res, place: +tok[4] || null, date, meetName });
             } else entries.push({ ...a, ...base, seedMs: seeds[0] || null });
+          } else if (rec === "F1") {
+            // A relay entry (Team Manager entries export): team, letter, event, seed. Its
+            // swimmers come on the F3 line(s): 13 characters each, F + leg number at the end.
+            const tm = l.slice(2, 7).trim().toUpperCase() || team;
+            const seeds = (l.slice(42, 62).match(/(\d+:)?\d+\.\d\d/g) || []).map(t2ms).filter(x => x > 0);
+            const nx = lines[i + 1] || "";
+            relay = nx.startsWith("F2") && t2ms(nx.slice(3, 11)) > 0 ? null   // a result, not an entry
+              : { team: tm, letter: l.slice(7, 8).trim() || "A", eventLabel: l.slice(38, 42).trim(), distance: +l.slice(15, 21) || 0,
+                  stroke: l.charAt(21) === "E" ? "Medley Relay" : "Freestyle Relay", seedMs: seeds[0] || null, legs: [null, null, null, null] };
+            if (relay) relays.push(relay);
+          } else if (rec === "F3" && relay) {
+            for (let k = 2; k + 13 <= l.length; k += 13) {
+              const chunk = l.slice(k, k + 13), leg = +chunk.charAt(12);
+              if (chunk.charAt(11) !== "F" || !(leg >= 1 && leg <= 4)) continue;
+              const a = athletes[relay.team + "|" + chunk.slice(1, 6).trim()];
+              if (a) relay.legs[leg - 1] = a;
+            }
           }
+          if (!["F1", "F2", "F3", "G1", "G2", "H1"].includes(rec)) relay = null;
         }
-        return { meetName, date, teams, athletes: Object.values(athletes), swims, entries };
+        return { meetName, date, teams, athletes: Object.values(athletes), swims, entries, relays };
       }
       // Add or update swimmers (no times): match by name and team; fill in a
       // birthday or gender the profile doesn't have yet.
@@ -5777,9 +5864,9 @@ ${html}</body></html>`);
         const list = (lib || []).map(a => ({ ...a }));
         let added = 0, updated = 0;
         incoming.forEach(x => {
-          const a = list.find(y => normName(y.name) === normName(x.name) && sameTeam(y.team, x.team));
-          if (!a) { list.push({ id: newId("swa"), name: x.name, firstName: x.firstName, lastName: x.lastName, team: x.team, gender: x.gender || "", dob: x.dob || null, age: x.age || null, results: [], personalBests: {}, timeHistory: [] }); added++; return; }
-          let ch = false;
+          const a = list.find(y => sameTeam(y.team, x.team) && swimSamePerson(y, x));
+          if (!a) { const n = { id: newId("swa"), name: x.name, firstName: x.firstName, lastName: x.lastName, team: x.team, gender: x.gender || "", dob: x.dob || null, age: x.age || null, results: [], personalBests: {}, timeHistory: [] }; swimFillNames(n, x); list.push(n); added++; return; }
+          let ch = swimFillNames(a, x);
           if (x.dob && a.dob !== x.dob) { a.dob = x.dob; ch = true; }
           if (x.gender && !a.gender) { a.gender = x.gender; ch = true; }
           if (ch) updated++;
@@ -6042,7 +6129,10 @@ ${html}</body></html>`);
 
             {card("results", "Results", PD.past, "trophy", "Times from the meet. The host exports them; coaches import them and every time lands in their swimmers' profiles.",
               null, "results",
-              <button onClick={() => exp("results", "json")} disabled={!nResults} style={{ ...btnE, opacity: nResults ? 1 : 0.5 }}>{ex("Export results")}</button>)}
+              <>
+                <button onClick={() => exp("results", "json")} disabled={!nResults} style={{ ...btnE, opacity: nResults ? 1 : 0.5 }}>{ex("Export results")}</button>
+                <button onClick={() => exp("results", "cl2")} disabled={!nResults} style={{ ...btnE, opacity: nResults ? 1 : 0.5 }}>{ex("Team Manager (.cl2)")}</button>
+              </>)}
 
             <div ref={labelRef}><OtherMeetLabelsCard myTeam={cur} onAddTimes={files => pick("results", files)} incoming={labelFiles} /></div>
           </div>
@@ -10198,7 +10288,7 @@ ${html}</body></html>`);
                       const pz = hy3 ? parseHytekHy3(text) : parseSdifResults(text);
                       if (section === "entries") {
                         if (!hy3 && texts.some(x => /\.hy3$/i.test(x.name))) continue; // the .hy3 beside it carries the entries
-                        if (!hy3 || !pz.entries.length) { out.push(`${name} has no entries`); continue; }
+                        if (!hy3 || !(pz.entries.length || pz.relays.length)) { out.push(`${name} has no entries`); continue; }
                         const t = pz.teams[0] || { code: "TEAM", name: "Team" };
                         const byLabel = Object.fromEntries(swimMeet.events.map(ev => [evLabel(ev).toUpperCase(), ev]));
                         const ents = {}; let missing = 0;
@@ -10209,10 +10299,26 @@ ${html}</body></html>`);
                           ents[k] = ents[k] || { id: newId("me"), athleteId: null, name: x.name, firstName: x.firstName, lastName: x.lastName, team: t.code, gender: x.gender, age: x.age, dob: x.dob, events: [] };
                           ents[k].events.push({ eventNum: ev.eventNum, seedMs: x.seedMs, seedTime: x.seedMs ? formatSwimTime(x.seedMs) : "NT" });
                         });
+                        // Relays: each leg points at the swimmer's entry (made here if they swim no individual events).
+                        const rls = [];
+                        (pz.relays || []).forEach(x => {
+                          const ev = byLabel[String(x.eventLabel).toUpperCase()];
+                          if (!ev || !isRelayEv(ev)) { missing++; return; }
+                          const legs = x.legs.map(a => {
+                            if (!a) return null;
+                            const k = normName(a.name);
+                            ents[k] = ents[k] || { id: newId("me"), athleteId: null, name: a.name, firstName: a.firstName, lastName: a.lastName, team: t.code, gender: a.gender, age: a.age, dob: a.dob, events: [] };
+                            return { id: ents[k].id, name: a.name, age: a.age || null };
+                          });
+                          const letter = rls.some(r => r.eventNum === ev.eventNum && r.letter === x.letter)
+                            ? String.fromCharCode(65 + rls.filter(r => r.eventNum === ev.eventNum).length) : x.letter;
+                          rls.push({ id: newId("rl"), eventNum: ev.eventNum, team: t.code, letter, legs, seedMs: x.seedMs, seedTime: x.seedMs ? formatSwimTime(x.seedMs) : "NT" });
+                        });
                         const list = Object.values(ents);
                         setSwimMeet(m => syncEventEntries({ ...m, teams: [...(m.teams || []).filter(x => x.code !== t.code), { code: t.code, name: t.name }],
-                          meetEntries: [...(m.meetEntries || []).filter(e => e.team !== t.code), ...list] }));
-                        out.push(`${t.name}: ${list.length} swimmers, ${list.reduce((n, e) => n + e.events.length, 0)} entries${missing ? ` (${missing} for events not in this meet)` : ""}`);
+                          meetEntries: [...(m.meetEntries || []).filter(e => e.team !== t.code), ...list],
+                          relays: [...(m.relays || []).filter(r => r.team !== t.code), ...rls] }));
+                        out.push(`${t.name}: ${list.length} swimmers, ${list.reduce((n, e) => n + e.events.length, 0)} entries${rls.length ? `, ${rls.length} relay${rls.length === 1 ? "" : "s"}` : ""}${missing ? ` (${missing} for events not in this meet)` : ""}`);
                         continue;
                       }
                       // athletes or results: one team in the file → bring it in; several →
@@ -10251,6 +10357,11 @@ ${html}</body></html>`);
                   }
                   if (section === "entries") return save(`${nm} - ${team} entries.json`, meetFileText(m, "entries", team));
                   if (section === "program") return save(`${nm} - program.json`, meetFileText(m, "program"));
+                  if (section === "results" && fmt === "cl2") {
+                    const r = meetResultsCl2(m, null);
+                    const done = await save(`${nm} - Meet Results.cl2`, r.text);
+                    return done && { ok: true, text: `${done.text} ${r.swims} swims. In Team Manager: File, Import, Meet Results, then pick this file.` };
+                  }
                   if (section === "results") return save(`${nm} - results.json`, JSON.stringify({ app: "swimmeet.studio", kind: "results", version: 1,
                     meet: { meetName: m.meetName, date: m.date || null, meetUid: m.meetUid || null }, swims: meetSwims(m) }, null, 1));
                   return null;
@@ -10564,7 +10675,7 @@ ${html}</body></html>`);
                       const openStep = swimSetupStep;   // the card that's open (0 = none)
                       const nEntries = (() => {
                         const names = new Set((swimMeet.meetEntries || []).map(e => (e.name || "").trim().toLowerCase()).filter(Boolean));
-                        swimMeet.events.forEach(ev => {
+                        swimMeet.events.filter(ev => !isRelayEv(ev)).forEach(ev => {   // a relay team isn't a swimmer
                           (ev.entries || []).forEach(e => e.name && names.add(e.name.trim().toLowerCase()));
                           ev.heats.forEach(h => h.lanes.forEach(l => l.name && names.add(l.name.trim().toLowerCase())));
                         });
@@ -11694,6 +11805,9 @@ ${html}</body></html>`);
                                   <button onClick={() => shareOrDownload(`${safeFileName(swimMeet.meetName)} - results.json`,
                                       JSON.stringify({ app: "swimmeet.studio", kind: "results", version: 1, meet: { meetName: swimMeet.meetName, date: swimMeet.date || null, meetUid: swimMeet.meetUid || null }, swims }, null, 1))}
                                     style={btnStyle(TM.ink, true)}>⬇ Export results</button>
+                                  <button onClick={async () => { const r = meetResultsCl2(swimMeet, null); const how = await shareOrDownload(`${safeFileName(swimMeet.meetName || "Swim Meet")} - Meet Results.cl2`, r.text);
+                                      if (how !== "cancelled") setSwimResMsg({ ok: true, text: `${r.swims} swims saved for Team Manager. In Team Manager: File, Import, Meet Results, then pick this file.` }); }}
+                                    style={{ ...btnStyle(PD.files, true), color: PD.files, borderColor: PD.files, gap: 8 }}><PdIcon name="export" size={20} />Results for Team Manager (.cl2)</button>
                                   <SwimResultsCard meet={swimMeet} />
                                   <SwimLabelsCard meet={swimMeet} />
                                 </div>

@@ -6,7 +6,7 @@ const NAMES = ["asList","isRelayEv","swimEvHasSwimmers","swimEntriesForEvent","s
  "SDIF_STROKES","SDIF_COURSE","normName","swimAgeOn","ageToday","bestsOf","addSwimsToAthletes","parseSdifResults","SDIF_AGE",
  "sdifLabelRows","hy3LabelRows","HY3_STROKES","hy3Voided","parseHytekHy3","addAthletesToLibrary","sameTeam","newId","isRelayEv","autoSeedHeats","autoSeedEvent",
  "cutHundredth","tiePlace","tiePoints","computeTeamScores","meetSwims","resultEvents",
- "escHtml","meetResultsCl2","SWIM_HOST_FIELDS","swimDetail","swimDisplayName","swimBuildUsaId","swimRosterFromHy3","swimHostDetails","swimFillBlanks","mergeInviteSubmission","SWIM_ROW_KEYS","swimStableJson","swimCleanRow","swimAthleteDetails","swimRowFromAthlete","swimSameSwimmer","swimReconcileTeam","swimPushAthleteEdits","resultsRowsAll","resultsRowsOf","resultsEventsOf","resultsDate","resultsReportHtml","openResultsReport"];
+ "escHtml","meetResultsCl2","SWIM_HOST_FIELDS","swimDetail","swimDisplayName","swimBuildUsaId","swimRosterFromHy3","swimHostDetails","swimFillBlanks","mergeInviteSubmission","SWIM_ROW_KEYS","swimStableJson","swimCleanRow","swimAthleteDetails","swimRowFromAthlete","swimSameSwimmer","swimSamePerson","swimFillNames","resultKey","eventKey","swimReconcileTeam","swimPushAthleteEdits","resultsRowsAll","resultsRowsOf","resultsEventsOf","resultsDate","resultsReportHtml","openResultsReport"];
 function extract(src, name) {
   const re = new RegExp(`^\\s*(function ${name}\\s*\\(|const ${name}\\s*=)`, "m");
   const m = re.exec(src); if (!m) throw new Error("not found: " + name);
