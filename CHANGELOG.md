@@ -95,6 +95,10 @@ Live on swimmeet.studio Dec 18, 2026.
 - **Change password:** the box is labeled as a new password with the account's email beside it (hidden), so the saved login gets updated.
 - **App and site share logins:** `/.well-known/assetlinks.json` links swimmeet.studio and the Android app (version 1.2), so a login saved on the website shows up in the app.
 
+## 2026-12-17: The Parent role is now called Spectator
+
+- Role picker, sign-in screen, Admin page and the "how to join" text say Spectator instead of Parent. Same role underneath, so existing accounts keep working.
+
 ## 2026-12-17: Continue with Google and Apple inside the Android app
 
 - **Android app (version 1.1, versionCode 3):** the sign-in screen now shows Continue with Google and Continue with Apple inside the app too. Google opens the phone's own account picker (no typing a password); Apple opens Apple's sign-in over the app with a Cancel bar.
