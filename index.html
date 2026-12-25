@@ -305,7 +305,7 @@
       var rtdb = firebase.database();
     </script>
     <script type="text/babel" data-presets="react-classic">
-      const { useState, useEffect, useRef, useCallback } = React;
+      const { useState, useMemo, useEffect, useRef, useCallback } = React;
 
       // Phone back button (Swim Meet Studio app): the app asks window.swimmeetBack() first.
       // It closes the newest open sheet or panel, or goes back one page, and answers
@@ -444,6 +444,9 @@
         list: <><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.3"/><circle cx="4.5" cy="12" r="1.3"/><circle cx="4.5" cy="18" r="1.3"/></>,
         shirt: <path d="M8 3l-5 3 2 5 3-1v11h8V10l3 1 2-5-5-3c-.5 1.8-2 3-4 3s-3.5-1.2-4-3z"/>,
         minus: <path d="M4 12h16"/>,
+        merge: <><circle cx="6" cy="5" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M6 7.5c0 4.5 6 3.5 6 8M18 7.5c0 4.5-6 3.5-6 8M12 13v7M8.8 17l3.2 3.5 3.2-3.5"/></>,
+        undo: <path d="M8.5 4L4 8.5 8.5 13M4 8.5h10a5.5 5.5 0 0 1 0 11H8"/>,
+        equal: <path d="M5 9h14M5 15h14"/>,
         question: <><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.3a2.8 2.8 0 1 1 3.6 2.7c-.6.2-.9.7-.9 1.3v.9"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/></>,
         link: <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></>,
         calendar: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></>,
@@ -1984,8 +1987,10 @@
           const rows = (now.get(a.id) || []).map(r => ({ key: r.key, ms: r.ms, time: formatSwimTime(r.ms), date, meetName: name, ...(uid ? { meetUid: uid } : {}) }));
           if (!rows.length && !(a.timeHistory || []).some(mine) && !Object.values(a.personalBests || {}).some(mine)) return a;
           const hist = [...asList(a.timeHistory).filter(h => !mine(h)), ...rows], pbs = {};
-          Object.entries(a.personalBests || {}).forEach(([k, pb]) => { if (pb && !mine(pb)) pbs[k] = pb; });
-          const better = (k, x) => { if (x.ms && (!pbs[k] || x.ms < pbs[k].ms)) pbs[k] = x; };
+          // A best time this meet beat rides along (was), so a DQ or a corrected time brings it back.
+          const old = {};
+          Object.entries(a.personalBests || {}).forEach(([k, pb]) => { if (pb && !mine(pb)) pbs[k] = pb; else if (pb && pb.was) pbs[k] = pb.was; if (pbs[k]) old[k] = pbs[k]; });
+          const better = (k, x) => { if (!x.ms || (pbs[k] && x.ms >= pbs[k].ms)) return; const o = old[k] ? { ...old[k] } : null; if (o) delete o.was; pbs[k] = mine(x) && o ? { ...x, was: o } : x; };
           hist.forEach(({ key, ...h }) => better(key, h));
           asList(a.results).forEach(r => { if (r.timeMs != null && !r.dq) better(resultKey(r), { ms: r.timeMs, time: formatSwimTime(r.timeMs), date: r.date, meetName: r.meetName, ...(r.meetUid ? { meetUid: r.meetUid } : {}) }); });
           const n = { ...a, timeHistory: hist, personalBests: pbs };
@@ -2892,7 +2897,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         if (a.usaId && r.usaId && String(a.usaId).toUpperCase() === String(r.usaId).toUpperCase()) return true;
         const an = normName(a.name), al = normName(`${a.legalFirst || a.firstName || ""} ${a.lastName || ""}`);
         const rn = normName(r.name), rl = normName(`${r.firstName || ""} ${r.lastName || ""}`);
-        const hit = (an && (an === rn || an === rl)) || (al && (al === rl || al === rn));
+        const hit = (an && (an === rn || an === rl)) || (al && (al === rl || al === rn)) || asList(a.aka).map(normName).some(n => n && (n === rn || n === rl));
         return !!hit && !(a.dob && r.dob && a.dob !== r.dob);
       }
       // Make the host's swimmers of team `code` and the coach roster the same list.
@@ -2971,15 +2976,140 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
       // Match on the USA ID, or the same last name with any of the first names
       // (name, legal, preferred), unless birthdays or girl/boy disagree.
       function swimSamePerson(a, x) {
-        const id = v => String(v || "").toUpperCase().replace(/[^A-Z0-9*]/g, "");
-        if (id(a.usaId) && id(x.usaId)) return id(a.usaId) === id(x.usaId);
+        const id = v => String(v || "").toUpperCase().replace(/[^A-Z0-9*]/g, ""), ids = p => [p.usaId, ...asList(p.akaIds)].map(id).filter(Boolean);
+        const ia = ids(a), ix = ids(x);
+        if (ia.length && ix.length) return ia.some(v => ix.includes(v));
         if (a.dob && x.dob && a.dob !== x.dob) return false;
         if (a.gender && x.gender && a.gender !== x.gender) return false;
         const lastOf = p => normName(p.lastName || String(p.name || "").trim().split(/\s+/).slice(1).join(" "));
         const firsts = p => new Set([p.firstName, p.legalFirst, p.pref, String(p.name || "").trim().split(/\s+/)[0]].map(normName).filter(Boolean));
-        if (normName(a.name) && normName(a.name) === normName(x.name)) return true;
+        const names = p => [p.name, ...asList(p.aka)].map(normName).filter(Boolean), nx = names(x);
+        if (names(a).some(n => nx.includes(n))) return true;
         if (!lastOf(a) || lastOf(a) !== lastOf(x)) return false;
         const fa = firsts(a); return [...firsts(x)].some(f => fa.has(f));
+      }
+      // ── The same swimmer in a team twice ──
+      // The app only points them out. The host looks at both side by side and says
+      // "Same swimmer" or "Two swimmers"; nothing is ever put together by itself.
+      const SWIM_NICKNAMES = ["katherine kathryn catherine kate katie kat kathy", "elizabeth liz lizzie beth eliza ellie betsy", "william will bill billy liam", "robert rob bob bobby robbie",
+        "michael mike mikey", "alexander alex xander", "alexandra alex lexi allie", "margaret maggie meg peggy", "andrew drew andy", "james jim jimmy jamie", "john jack johnny", "joseph joe joey",
+        "charles charlie chuck", "charlotte charlie lottie", "richard rick ricky", "edward ed eddie ted teddy", "theodore theo ted teddy", "anthony tony", "henry hank harry", "isabella isabel izzy bella",
+        "abigail abby gail", "samuel samantha sam sammy", "nicholas nick nico", "christopher christina christine chris tina kit", "matthew matt", "zachary zach zack", "jacob jake", "madeline madeleine maddie",
+        "victoria tori vicky", "rebecca becca becky", "jennifer jen jenny", "gabriella gabriel gabby gabe", "patrick patricia pat patty", "thomas tom tommy", "daniel dan danny", "david dave", "jonathan jon",
+        "joshua josh", "timothy tim", "steven stephen steve", "eleanor ellie nora nell", "caroline carrie", "susan sue susie", "evelyn evie", "olivia liv livvy", "emily em emmy", "francis frances frank frankie",
+        "lucas luke", "nathaniel nathan nate", "vincent vinny", "leonard leo", "penelope penny", "josephine josie", "genevieve evie gen", "sebastian seb bash", "harrison harry", "lawrence larry"].map(s => s.split(" "));
+      // Letters to change, add, drop or swap to turn one name into the other.
+      function swimTypos(a, b) {
+        const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+        for (let j = 0; j <= b.length; j++) d[0][j] = j;
+        for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+          d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+          if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+        }
+        return d[a.length][b.length];
+      }
+      // Could these two be one swimmer? null, or { level: 3 sure-looking … 1 maybe, why, warn }.
+      function swimDupWhy(a, b) {
+        if (!a || !b || a.id === b.id || !sameTeam(a.team, b.team)) return null;
+        if (a.gender && b.gender && a.gender !== b.gender) return null;
+        const id = p => String(p.usaId || "").toUpperCase().replace(/[^A-Z0-9*]/g, ""), sameId = !!id(a) && id(a) === id(b), idsDiffer = !!id(a) && !!id(b) && !sameId;
+        const sameDob = !!a.dob && a.dob === b.dob, dobsDiffer = !!a.dob && !!b.dob && !sameDob;
+        // Two different times in one race: that's two swimmers.
+        const raced = asList(a.results).some(r => r && r.timeMs != null && !r.dq && asList(b.results).some(s => s && s.timeMs != null && !s.dq && s.date === r.date && s.distance === r.distance && s.stroke === r.stroke
+          && (s.eventLabel || "") === (r.eventLabel || "") && (s.course || "25y") === (r.course || "25y") && cutHundredth(s.timeMs) !== cutHundredth(r.timeMs)));
+        const warn = [dobsDiffer && "Their birthdays don't match", idsDiffer && "Their USA IDs don't match", raced && "Both have a time in the same race"].filter(Boolean);
+        if (sameId) return { level: warn.length ? 1 : 3, why: "Same USA ID", warn };
+        if (raced) return null;
+        const na = normName(a.name), nb = normName(b.name); if (!na || !nb) return null;
+        const last = p => normName(p.lastName || String(p.name || "").trim().split(/\s+/).slice(1).join(" "));
+        const firsts = p => [...new Set([p.firstName, p.legalFirst, p.pref, String(p.name || "").trim().split(/\s+/)[0]].map(normName).filter(Boolean))];
+        const la = last(a), lb = last(b), fa = firsts(a), fb = firsts(b);
+        const nick = la && la === lb && fa.some(x => fb.some(y => x === y || (Math.min(x.length, y.length) >= 3 && (x.startsWith(y) || y.startsWith(x))) || SWIM_NICKNAMES.some(g => g.includes(x) && g.includes(y))));
+        const swapped = la && lb && !nick && fa.includes(lb) && fb.includes(la);
+        const typo = !nick && na !== nb && Math.min(na.length, nb.length) >= 6 && swimTypos(na, nb) <= (Math.min(na.length, nb.length) >= 12 ? 2 : 1);
+        const why = na === nb ? "Same name" : nick ? "Same last name, a short first name" : swapped ? "First and last name swapped" : typo ? "Almost the same name" : null;
+        if (!why) return null;
+        if (dobsDiffer) {
+          // Another birthday is another swimmer, unless it reads like a slip (day and month swapped, or one digit).
+          const [ay, am, ad] = a.dob.split("-"), [by, bm, bd] = b.dob.split("-");
+          const slip = (ay === by && am === bd && ad === bm) || [...a.dob].filter((c, i) => c !== b.dob[i]).length === 1;
+          return slip && (na === nb || nick) ? { level: 1, why, warn } : null;
+        }
+        // No birthday on one side: ages far apart are two swimmers.
+        const age = p => p.dob ? ageToday(p) : p.age || null, ga = age(a), gb = age(b);
+        if (!sameDob && ga && gb && Math.abs(ga - gb) > 2) return null;
+        if (idsDiffer) return sameDob && (na === nb || nick) ? { level: 1, why, warn } : null;
+        if (typo && sameDob) warn.push("They could be twins");
+        return { level: sameDob ? (typo ? 2 : 3) : typo || swapped ? 1 : 2, why: sameDob ? why + ", same birthday" : why, warn };
+      }
+      // Every pair worth a look in a team, the surest first. Pairs the host called
+      // two swimmers stay out.
+      function swimFindDups(athletes, code) {
+        const list = (athletes || []).filter(a => a && sameTeam(a.team, code)), out = [];
+        for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+          if (asList(list[i].notSame).includes(list[j].id) || asList(list[j].notSame).includes(list[i].id)) continue;
+          const w = swimDupWhy(list[i], list[j]); if (w) out.push({ a: list[i], b: list[j], ...w });
+        }
+        return out.sort((x, y) => y.level - x.level || String(x.a.name).localeCompare(String(y.a.name)));
+      }
+      const swimSwimsOf = a => asList(a.results).length + asList(a.timeHistory).length;
+      // The one that stays: on the coach's roster first, then the one with more times.
+      function swimDupOrder(a, b) {
+        const s = x => (x.inRoster && !x.leftRoster ? 1000000 : 0) + swimSwimsOf(x) * 10 + (x.dob ? 2 : 0) + (x.usaId ? 1 : 0);
+        return s(b) > s(a) ? [b, a] : [a, b];
+      }
+      // One time, however it came in: from a results file or saved from the meet.
+      const swimTimeKey = r => [r.date || "", r.distance, r.stroke, r.course || "25y", r.timeMs != null ? r.timeMs : "", r.dq ? 1 : 0].join("|");
+      function swimUnionTimes(a, b) {
+        const m = new Map();
+        [...asList(a), ...asList(b)].filter(Boolean).forEach(r => { const k = swimTimeKey(r), o = m.get(k); m.set(k, o ? swimFillBlanks(o, r) : r); });
+        return [...m.values()].sort((x, y) => String(y.date || "").localeCompare(String(x.date || "")));
+      }
+      // Two profiles into one: `a` keeps its place (id) and `b` goes in. Every time of both
+      // stays, blanks are filled from the other, and pick says where they differ which one
+      // is right ({ name: "b", dob: "a", … }). A copy of both is kept, so it can be undone.
+      function swimMergeTwo(a, b, pick) {
+        const p = pick || {}, src = k => p[k] === "b" ? [b, a] : [a, b], lean = x => { const o = { ...x }; delete o.joined; return o; };
+        const out = { ...a };
+        Object.keys(b).forEach(k => { if (!["id", "team", "results", "timeHistory", "personalBests", "joined", "notSame", "aka", "akaIds"].includes(k) && b[k] != null && b[k] !== "" && (out[k] == null || out[k] === "")) out[k] = b[k]; });
+        const [n1, n2] = src("name");
+        out.name = n1.name || n2.name; out.firstName = n1.firstName || n2.firstName || ""; out.lastName = n1.lastName || n2.lastName || "";
+        ["legalFirst", "pref", "middle"].forEach(k => { const v = n1[k] || (k === "pref" ? "" : n2[k]) || ""; if (v) out[k] = v; else delete out[k]; });
+        ["dob", "gender", "usaId"].forEach(k => { const [x, y] = src(k); out[k] = x[k] || y[k] || (k === "dob" ? null : ""); });
+        if (!out.usaId) delete out.usaId;
+        if ((b.ageOn || "") > (a.ageOn || "") && b.age) { out.age = b.age; out.ageOn = b.ageOn; }
+        const uniq = (list, not, key) => { const seen = new Set([key(not || "")]); return list.filter(v => { const k = key(v || ""); if (!k || seen.has(k)) return false; seen.add(k); return true; }); };
+        const aka = uniq([a.name, b.name, ...asList(a.aka), ...asList(b.aka)], out.name, normName), ids = uniq([a.usaId, b.usaId, ...asList(a.akaIds), ...asList(b.akaIds)], out.usaId, v => String(v).toUpperCase());
+        delete out.aka; delete out.akaIds; if (aka.length) out.aka = aka; if (ids.length) out.akaIds = ids;
+        const not = [...new Set([...asList(a.notSame), ...asList(b.notSame)])].filter(x => x !== a.id && x !== b.id);
+        delete out.notSame; if (not.length) out.notSame = not;
+        const onRoster = x => x.inRoster && !x.leftRoster;
+        if (a.inRoster || b.inRoster) { out.inRoster = true; out.leftRoster = !(onRoster(a) || onRoster(b)); }
+        out.results = swimUnionTimes(a.results, b.results);
+        out.timeHistory = swimUnionSwims(a.timeHistory, b.timeHistory);
+        out.personalBests = bestsOf({ results: out.results, personalBests: swimBetterTimes(a.personalBests, b.personalBests) });
+        out.joined = { at: Date.now(), a: lean(a), b: lean(b) };
+        return out;
+      }
+      function swimMergeIn(athletes, a, b, pick) { const one = swimMergeTwo(a, b, pick); return athletes.filter(x => x.id !== b.id).map(x => x.id === a.id ? one
+        : asList(x.notSame).includes(b.id) ? { ...x, notSame: [...new Set(x.notSame.map(i => i === b.id ? a.id : i))] } : x); }
+      // Take them apart again: both come back as they were. Times added since stay with the one that was kept.
+      function swimUnmerge(athletes, id) {
+        const one = (athletes || []).find(x => x.id === id), j = one && one.joined; if (!j || !j.a || !j.b) return athletes;
+        const had = new Set([...asList(j.a.results), ...asList(j.b.results)].map(swimTimeKey)), hist = new Set([...asList(j.a.timeHistory), ...asList(j.b.timeHistory)].map(swimSwimKey));
+        const a = { ...j.a, results: swimUnionTimes(j.a.results, asList(one.results).filter(r => !had.has(swimTimeKey(r)))), timeHistory: [...asList(j.a.timeHistory), ...asList(one.timeHistory).filter(h => !hist.has(swimSwimKey(h)))] };
+        a.personalBests = bestsOf({ results: a.results, personalBests: a.timeHistory.reduce((m, h) => h && h.key ? swimBetterTimes(m, { [h.key]: h }) : m, a.personalBests || {}) });
+        const b = { ...j.b, results: asList(j.b.results), timeHistory: asList(j.b.timeHistory), personalBests: j.b.personalBests || {} };
+        return athletes.flatMap(x => x.id === id ? [a, ...(athletes.some(y => y.id === b.id) ? [] : [b])] : [x]);
+      }
+      // Meet entries that pointed at the profile that went in now point at the one that stays.
+      function swimRelink(meet, from, to) {
+        const mine = e => e && e.athleteId === from; if (!meet || !(meet.meetEntries || []).some(mine)) return meet;
+        return { ...meet, meetEntries: meet.meetEntries.map(e => mine(e) ? { ...e, athleteId: to, wasAid: from } : e) };
+      }
+      function swimUnlink(meet, from, to) {
+        const mine = e => e && e.wasAid === from && e.athleteId === to; if (!meet || !(meet.meetEntries || []).some(mine)) return meet;
+        return { ...meet, meetEntries: meet.meetEntries.map(e => { if (!mine(e)) return e; const n = { ...e, athleteId: from }; delete n.wasAid; return n; }) };
       }
       // Fill a profile's name details (legal first, preferred, middle, USA ID) from a file.
       function swimFillNames(a, x) {
@@ -3145,13 +3275,86 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
           </div>);
       }
 
-      function SwimTeamsView({ teams, saveTeams, athletes, saveAthletes, onOpenFiles, coach, onJoin }) {
+      // Two profiles side by side: what's the same (green =), what differs (amber, tap the
+      // right one), what only one has (blue +), then what the one swimmer will have.
+      function SwimPairCard({ a, b, why, warn, onSame, onTwo, twoLabel }) {
+        const [pick, setPick] = useState({});
+        const val = { name: x => x.name || "", gender: x => x.gender === "Girls" ? "Girl" : x.gender === "Boys" ? "Boy" : "",
+          dob: x => x.dob ? new Date(x.dob + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "", usaId: x => x.usaId || "" };
+        const rows = [["name", "user", "Name"], ["gender", "people", "Girl or boy"], ["dob", "calendar", "Birthday"], ["usaId", "id", "USA ID"]];
+        const one = swimMergeTwo(a, b, pick), nBest = Object.keys(bestsOf(one)).length;
+        const swims = x => { const n = asList(x.results).length || asList(x.timeHistory).length; return `${n} swim${n === 1 ? "" : "s"}`; };
+        const SIGN = { same: { bg: TM.run, icon: "equal" }, diff: { bg: PD.gold, fg: TM.ink, icon: "arrow" }, one: { bg: TM.swim, icon: "plus" } };
+        const cell = (k, x, side, st, on) => {
+          const v = val[k](x), tap = st === "diff";
+          const style = { flex: "1 1 0", minWidth: 0, minHeight: 50, borderRadius: 12, padding: "6px 8px", border: `3px solid ${tap ? (on ? TM.run : TM.line) : "transparent"}`, background: tap && on ? "#E3F4EA" : v ? "#FFFFFF" : "transparent",
+            color: v ? TM.ink : PD.sub, fontSize: k === "usaId" ? 12 : 15, fontWeight: 800, textAlign: "center", overflowWrap: "anywhere", display: "flex", alignItems: "center", justifyContent: "center", gap: 5, font: "inherit", lineHeight: 1.15 };
+          const inner = <span style={{ fontSize: k === "usaId" ? 12 : 15, fontWeight: 800 }}>{v || "none"}{tap && <span style={{ display: "block", fontSize: 11, fontWeight: 900, color: on ? TM.run : PD.sub }}>{on ? "✓ Keep" : "Tap to keep"}</span>}</span>;
+          return tap ? <button onClick={() => setPick(p => ({ ...p, [k]: side }))} aria-pressed={on} aria-label={`Keep ${v}`} style={{ ...style, cursor: "pointer" }}>{inner}</button> : <span style={style}>{inner}</span>;
+        };
+        const head = x => (
+          <div style={{ flex: "1 1 0", minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 6, textAlign: "center" }}>
+            <SwimmerShape sw={x} size={58} />
+            <span style={{ background: PD.gold, color: TM.ink, borderRadius: 999, padding: "3px 10px", fontSize: 13, fontWeight: 900 }}>{swims(x)}</span>
+          </div>);
+        return (
+          <div>
+            <div style={{ ...PD_CARD, padding: "14px 10px" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+                {why && <span style={{ background: TM.run, color: "#FFFFFF", borderRadius: 999, padding: "5px 12px", fontSize: 14, fontWeight: 900 }}>{why}</span>}
+                {(warn || []).map(w => <span key={w} style={{ background: "#FFF3D6", color: "#7A5300", border: "2px solid #B7791F", borderRadius: 999, padding: "3px 10px", fontSize: 13, fontWeight: 900 }}>! {w}</span>)}
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>{head(a)}<span aria-hidden="true" style={{ flex: "none", width: 34, color: PD.sub, display: "flex", justifyContent: "center" }}><PdIcon name="merge" size={30} /></span>{head(b)}</div>
+              {rows.map(([k, icon, label]) => {
+                const va = val[k](a), vb = val[k](b); if (!va && !vb) return null;
+                const st = va && vb ? (va === vb ? "same" : "diff") : "one", s = SIGN[st], on = pick[k] === "b" ? "b" : "a";
+                return (
+                  <div key={k} style={{ marginTop: 10 }}>
+                    <div style={{ fontSize: 12, fontWeight: 900, letterSpacing: 0.6, color: PD.sub, textAlign: "center", marginBottom: 3, display: "flex", alignItems: "center", justifyContent: "center", gap: 5 }}><PdIcon name={icon} size={15} />{label}</div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, background: PD.page, borderRadius: 14, padding: 4 }}>
+                      {cell(k, a, "a", st, on === "a")}
+                      <span aria-label={st === "same" ? "the same" : st === "diff" ? "different" : "only one has it"} role="img" style={{ flex: "none", width: 28, height: 28, borderRadius: st === "diff" ? 6 : "50%", background: s.bg, color: s.fg || "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                        {st === "diff" ? <span style={{ fontWeight: 900, fontSize: 18, lineHeight: 1 }}>≠</span> : <PdIcon name={s.icon} size={18} width={3} />}</span>
+                      {cell(k, b, "b", st, on === "b")}
+                    </div>
+                  </div>);
+              })}
+            </div>
+            <div style={{ ...PD_CARD, marginTop: 10, borderColor: TM.run, borderWidth: 3, background: "#F1FAF4", display: "flex", alignItems: "center", gap: 12 }}>
+              <SwimmerShape sw={one} size={52} />
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: "block", fontSize: 12, fontWeight: 900, letterSpacing: 0.6, color: TM.run }}>AS ONE SWIMMER</span>
+                <span style={{ display: "block", fontSize: 19, fontWeight: 900, lineHeight: 1.15 }}>{one.name}</span>
+                <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: PD.sub }}>{[val.dob(one) && `born ${val.dob(one)}`, swims(one), `${nBest} best time${nBest === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}</span>
+              </span>
+            </div>
+            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+              <button onClick={() => onSame(pick)} style={{ flex: "1 1 0", minHeight: 76, borderRadius: 14, border: `3px solid ${TM.run}`, background: TM.run, color: "#FFFFFF", fontSize: 17, fontWeight: 900, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4 }}>
+                <PdIcon name="merge" size={26} />Same swimmer</button>
+              <button onClick={onTwo} style={{ flex: "1 1 0", minHeight: 76, borderRadius: 14, border: `3px solid ${TM.ink}`, background: "#FFFFFF", color: TM.ink, fontSize: 17, fontWeight: 900, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4 }}>
+                <PdIcon name="people" size={26} />{twoLabel || "Two swimmers"}</button>
+            </div>
+            <div style={{ ...TM_CAPTION, textAlign: "center", marginTop: 8 }}>Same swimmer keeps every time from both. You can undo it.</div>
+          </div>);
+      }
+
+      function SwimTeamsView({ teams, saveTeams, athletes, saveAthletes, onOpenFiles, coach, onJoin, onMerge, onUnmerge }) {
         const [teamCode, setTeamCode] = useState(null);
         const [swId, setSwId] = useState(null);
         const [newTeam, setNewTeam] = useState(null);
         const [newSw, setNewSw] = useState(null);
         const [imp, setImp] = useState(null);       // { files, meets, teams: [{code,name,n,on}], swims }
         const [msg, setMsg] = useState(null);
+        const [dup, setDup] = useState(null);       // "Same swimmer twice?": { pair: [idA, idB] | null (the next one found), did: { text, undo } | null }
+        const [twin, setTwin] = useState(null);     // picking the other profile of the open swimmer: the search text
+        const athNow = useRef(athletes); athNow.current = athletes;
+        const dups = useMemo(() => { const m = {}; if (onMerge) teams.forEach(t => { m[t.code] = swimFindDups(athletes, t.code); }); return m; }, [athletes, teams]);
+        // The phone's back button steps back through these pages.
+        useBackClose(!!teamCode, () => setTeamCode(null));
+        useBackClose(!!swId, () => { setSwId(null); setTwin(null); });
+        useBackClose(!!dup, () => setDup(null));
+        const pageKey = [teamCode, swId, !!dup].join("|");
+        useEffect(() => { window.scrollTo(0, 0); }, [pageKey]);
         const fileRef = useRef(null);
         const input = { width: "100%", background: "#FFFFFF", border: `2px solid ${TM.line}`, borderRadius: 12, padding: "10px 12px", color: TM.ink, fontSize: 16, boxSizing: "border-box" };
         const teamOrder = teams.map(t => t.code);
@@ -3202,6 +3405,33 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         }
 
         const back = (fn, label) => <button onClick={fn} style={{ ...btnStyle(TM.ink, true), margin: "14px 0 4px", gap: 6 }}><span aria-hidden="true" style={{ display: "inline-flex", transform: "scaleX(-1)" }}><PdIcon name="arrow" size={18} width={2.8} /></span>{label}</button>;
+
+        // ── the same swimmer twice? one pair at a time ──
+        if (dup && team) {
+          const byId = id => athletes.find(x => x.id === id), found = dups[team.code] || [];
+          const cur = dup.pair ? (byId(dup.pair[0]) && byId(dup.pair[1]) ? { a: byId(dup.pair[0]), b: byId(dup.pair[1]), ...(swimDupWhy(byId(dup.pair[0]), byId(dup.pair[1])) || { why: null, warn: [] }) } : null) : found[0] || null;
+          const [a, b] = cur ? swimDupOrder(cur.a, cur.b) : [];
+          const next = (text, undo) => { setDup({ pair: null, did: { text, undo } }); window.scrollTo(0, 0); };
+          const undo = () => { const u = dup.did && dup.did.undo; if (u) u(); setDup({ pair: null, did: null }); };
+          return (
+            <div>
+              {back(() => setDup(null), team.name)}
+              <PdHead icon="merge" color={PD.past} title="Same swimmer twice?" sub={cur ? (dup.pair ? "Look at both, then say." : `${found.length} to look at`) : "All looked at."} />
+              <div role="status" style={{ minHeight: 52, borderRadius: 12, border: `2px solid ${dup.did ? TM.run : TM.line}`, background: dup.did ? "#E3F4EA" : PD.page, display: "flex", alignItems: "center", gap: 10, padding: "4px 6px 4px 12px", marginBottom: 12, boxSizing: "border-box" }}>
+                <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 800 }}>{dup.did ? "✓ " + dup.did.text : "Nothing changes until you say."}</span>
+                <button onClick={undo} disabled={!dup.did} style={{ flex: "none", minHeight: 40, borderRadius: 20, border: `2px solid ${TM.ink}`, background: "#FFFFFF", color: TM.ink, fontSize: 14, fontWeight: 900, padding: "0 12px", cursor: "pointer", display: "flex", alignItems: "center", gap: 5, visibility: dup.did ? "visible" : "hidden" }}><PdIcon name="undo" size={18} />Undo</button>
+              </div>
+              {cur ? <SwimPairCard key={a.id + b.id} a={a} b={b} why={cur.why} warn={cur.warn}
+                onSame={pick => { onMerge(a, b, pick); next(`${swimMergeTwo(a, b, pick).name} is one swimmer now.`, () => onUnmerge(a.id, b.id)); }}
+                onTwo={() => { saveAthletes(athletes.map(x => x.id === a.id ? { ...x, notSame: [...new Set([...asList(x.notSame), b.id])] } : x));
+                  next("Kept as two swimmers.", () => saveAthletes(athNow.current.map(x => x.id === a.id ? { ...x, notSame: asList(x.notSame).filter(i => i !== b.id) } : x), athNow.current)); }} />
+                : <div style={{ ...PD_CARD, borderColor: TM.run, textAlign: "center", padding: "24px 14px" }}>
+                    <span aria-hidden="true" style={{ width: 64, height: 64, borderRadius: "50%", background: TM.run, color: "#FFFFFF", display: "inline-flex", alignItems: "center", justifyContent: "center" }}><PdIcon name="check" size={38} width={3.2} /></span>
+                    <div style={{ fontWeight: 900, fontSize: 20, marginTop: 8 }}>No one is in here twice</div>
+                    <button onClick={() => setDup(null)} style={{ ...btnStyle(TM.ink), marginTop: 14 }}>Back to {team.name}</button>
+                  </div>}
+            </div>);
+        }
 
         // ── one swimmer ──
         if (sw) {
@@ -3266,6 +3496,32 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
                 </div>
               )}
               <div style={{ ...TM_CAPTION, marginTop: 16 }}>A / B / BB time standards will show here once your league's standards are added.</div>
+              {onMerge && team && (() => {
+                const others = membersOf(sw.team).filter(x => x.id !== sw.id), q = normName(twin || ""), shown = q ? others.filter(x => normName(x.name).includes(q)) : others;
+                return (
+                <div style={{ ...PD_CARD, marginTop: 20, padding: 0, overflow: "hidden" }}>
+                  {sw.joined && sw.joined.b && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: "#F1FAF4", borderBottom: `2px solid ${TM.line}` }}>
+                      <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 800 }}>Two profiles were put together here{sw.joined.b.name && normName(sw.joined.b.name) !== normName(sw.name) ? `, also "${sw.joined.b.name}"` : ""}.</span>
+                      <button onClick={() => { if (window.confirm(`Make ${sw.name} two swimmers again?`)) { onUnmerge(sw.id, sw.joined.b.id); setSwId(null); } }}
+                        style={{ flex: "none", minHeight: 44, borderRadius: 22, border: `2px solid ${TM.ink}`, background: "#FFFFFF", color: TM.ink, fontSize: 14, fontWeight: 900, padding: "0 12px", cursor: "pointer", display: "flex", alignItems: "center", gap: 5 }}><PdIcon name="undo" size={18} />Undo</button>
+                    </div>)}
+                  <button onClick={() => setTwin(t => t == null ? "" : null)} aria-expanded={twin != null} style={{ width: "100%", minHeight: 60, border: "none", background: "#FFFFFF", color: TM.ink, cursor: "pointer", display: "flex", alignItems: "center", gap: 12, padding: "8px 12px", textAlign: "left", font: "inherit" }}>
+                    <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 10, background: PD.past, color: "#FFFFFF", flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name="merge" size={24} /></span>
+                    <span style={{ flex: 1, fontWeight: 900, fontSize: 17 }}>In here twice?</span>
+                    <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: "50%", border: `2px solid ${TM.line}`, display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name={twin != null ? "minus" : "plus"} size={18} width={3} /></span>
+                  </button>
+                  {twin != null && <div style={{ padding: "0 12px 12px" }}>
+                    <input value={twin} onChange={e => setTwin(e.target.value)} placeholder="Find the other one" aria-label="Find the other one" style={{ ...input, minHeight: 48 }} />
+                    <div style={{ maxHeight: 290, overflowY: "auto", marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+                      {shown.slice(0, 60).map(x => (
+                        <button key={x.id} onClick={() => { setTwin(null); setSwId(null); setDup({ pair: [sw.id, x.id], did: null }); }} style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 54, border: `2px solid ${TM.line}`, borderRadius: 12, background: "#FFFFFF", color: TM.ink, padding: "4px 10px", cursor: "pointer", textAlign: "left", font: "inherit" }}>
+                          <SwimmerShape sw={x} size={38} /><span style={{ flex: 1, minWidth: 0, fontWeight: 900, fontSize: 16 }}>{x.name}</span><span style={{ fontSize: 13, fontWeight: 700, color: PD.sub }}>{swimSwimsOf(x) ? `${asList(x.results).length || asList(x.timeHistory).length} swims` : "no swims"}</span>
+                        </button>))}
+                      {!shown.length && <div style={TM_CAPTION}>No one matches.</div>}
+                    </div>
+                  </div>}
+                </div>); })()}
               <button onClick={() => { if (window.confirm(`Delete ${sw.name} and all their times?`)) { saveAthletes(athletes.filter(a => a.id !== sw.id)); setSwId(null); } }}
                 style={{ ...btnStyle(TM.live, true), marginTop: 20, gap: 6 }}><PdIcon name="trash" size={18} /> Delete swimmer</button>
             </div>
@@ -3285,6 +3541,15 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
                   <div style={{ fontSize: 15, fontWeight: 700, color: PD.sub, marginTop: 3 }}>{team.code} · {members.length} swimmer{members.length === 1 ? "" : "s"}</div>
                 </div>
               </div>
+              {(dups[team.code] || []).length > 0 && (
+                <button data-tip="same-swimmer-twice" onClick={() => setDup({ pair: null, did: null })} style={{ ...PD_CARD, borderWidth: 3, borderColor: PD.past, background: "#FFF8EA", width: "100%", marginTop: 14, display: "flex", alignItems: "center", gap: 12, cursor: "pointer", textAlign: "left", color: TM.ink, padding: "10px 12px", font: "inherit" }}>
+                  <span aria-hidden="true" style={{ width: 46, height: 46, borderRadius: 12, background: PD.past, color: "#FFFFFF", flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name="merge" size={26} /></span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: "block", fontSize: 18, fontWeight: 900, lineHeight: 1.15 }}>Same swimmer twice?</span>
+                    <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: PD.sub, marginTop: 2 }}>{dups[team.code].length} pair{dups[team.code].length === 1 ? "" : "s"} to look at. You decide each one.</span>
+                  </span>
+                  {chev}
+                </button>)}
               <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 14 }}>
                 {members.map(a => {
                   const age = ageToday(a), n = (a.results || []).length;
@@ -3328,6 +3593,8 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         }
 
         // ── all teams ──
+        const dupMark = code => (dups[code] || []).length > 0 && (
+          <span style={{ flex: "none", background: "#FFF8EA", border: `2px solid ${PD.past}`, color: "#7A5300", borderRadius: 10, padding: "3px 7px", fontSize: 12, fontWeight: 900, display: "inline-flex", flexDirection: "column", alignItems: "center", lineHeight: 1.1 }}><PdIcon name="merge" size={17} />{dups[code].length} twice?</span>);
         return (
           <div>
             <PdHead icon="people" color={PD.teams} title="Swim teams" sub="Each team keeps its swimmers and every time they swim. Meets pick teams from here." />
@@ -3361,6 +3628,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
                       <span style={{ display: "block", fontSize: 19, fontWeight: 900 }}>{t.name}</span>
                       <span style={{ display: "block", fontSize: 14, fontWeight: 800, color: TM.run, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>★ Your team · {n} swimmer{n === 1 ? "" : "s"}</span>
                     </span>
+                    {dupMark(t.code)}
                     {chev}
                   </button>);
                 return (
@@ -3371,6 +3639,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
                       <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: t.globalCode ? TM.run : PD.sub, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {t.globalCode ? "✓ Coach is in the app" : t.email ? `Coach not set up yet · ${t.email}` : "No coach yet"} · {n} swimmer{n === 1 ? "" : "s"}</span>
                     </span>
+                    {dupMark(t.code)}
                     {chev}
                   </button>
                 );
@@ -7269,6 +7538,7 @@ ${html}</body></html>`);
         // page can join it with the same team there: one team, one swimmer list.
         const [swimLibReady, setSwimLibReady] = useState(false);       // the account's swimmers are loaded
         const [swimCoachMe, setSwimCoachMe] = useState(null);
+        const swimCoachMeRef = useRef(null); swimCoachMeRef.current = swimCoachMe;
         const [swimCoachTeam, setSwimCoachTeam] = useState(null);
         const swimUid = currentUser && currentUser.uid;
         // The same account open on two devices: what one saves shows on the other, so the
@@ -7320,10 +7590,15 @@ ${html}</body></html>`);
           setSwimCoachRoster(r.roster);
         }
         // Swim teams page edits to my own team go onto the roster too.
-        function saveSwimAthletesFromTeams(list) {
-          if (swimOwnTeam) { const rows = swimPushAthleteEdits(asList(swimCoachMe && swimCoachMe.roster), swimAthletes, list, swimOwnTeam.code); if (rows) setSwimCoachRoster(rows); }
+        function saveSwimAthletesFromTeams(list, from) {
+          if (swimOwnTeam) { const rows = swimPushAthleteEdits(asList(swimCoachMeRef.current && swimCoachMeRef.current.roster), from || swimAthletes, list, swimOwnTeam.code); if (rows) setSwimCoachRoster(rows); }
           storeSwimAthletes(list);
         }
+        // The host said two profiles are one swimmer (or took that back): the profiles, my
+        // coach roster, the open meet and the saved meets all follow.
+        const swimEachMeet = fn => { setSwimMeet(m => fn(m)); const was = swimListsRef.current.swimMeets, list = was.map(fn); if (list.some((m, i) => m !== was[i])) { setSwimSavedMeets(list); swimCloudSave("swimMeets", list, swimUid); } };
+        function mergeSwimAthletes(a, b, pick) { saveSwimAthletesFromTeams(swimMergeIn(swimAthletes, a, b, pick)); swimEachMeet(m => swimRelink(m, b.id, a.id)); }
+        function unmergeSwimAthletes(keptId, otherId) { const now = swimListsRef.current.swimAthletes; saveSwimAthletesFromTeams(swimUnmerge(now, keptId), now); swimEachMeet(m => swimUnlink(m, otherId, keptId)); }
         // Keep the two the same: after a code change, and whenever the roster changes.
         const swimOwnKey = swimOwnTeam ? swimOwnTeam.code + "|" + swimAthletes.filter(a => sameTeam(a.team, swimOwnTeam.code)).map(a => a.id).sort().join(",") : "";
         const swimRosterKey = swimStableJson(asList(swimCoachMe && swimCoachMe.roster));
@@ -10735,9 +11010,11 @@ ${html}</body></html>`);
                           rls.push({ id: newId("rl"), eventNum: ev.eventNum, team: t.code, letter, legs, seedMs: x.seedMs, seedTime: x.seedMs ? formatSwimTime(x.seedMs) : "NT" });
                         });
                         const list = Object.values(ents), hold = swimHold();
-                        setSwimMeet(m => applyRosterChanges({ ...m, teams: [...(m.teams || []).filter(x => x.code !== t.code), { code: t.code, name: t.name }],
-                          meetEntries: [...(m.meetEntries || []).filter(e => e.team !== t.code), ...list],
-                          relays: [...(m.relays || []).filter(r => r.team !== t.code), ...rls] }, hold));
+                        setSwimMeet(m => { const next = { ...m, teams: [...(m.teams || []).filter(x => x.code !== t.code), { code: t.code, name: t.name }],
+                            meetEntries: [...(m.meetEntries || []).filter(e => e.team !== t.code), ...list],
+                            relays: [...(m.relays || []).filter(r => r.team !== t.code), ...rls] };
+                          // Heats already made follow the new list; before that, seeding stays the host's step.
+                          return (m.events || []).some(ev => (ev.heats || []).some(h => (h.lanes || []).some(l => l.name))) ? applyRosterChanges(next, hold) : syncEventEntries(next); });
                         out.push(`${t.name}: ${list.length} swimmers, ${list.reduce((n, e) => n + e.events.length, 0)} entries${rls.length ? `, ${rls.length} relay${rls.length === 1 ? "" : "s"}` : ""}${missing ? ` (${missing} for events not in this meet)` : ""}`);
                         continue;
                       }
@@ -12291,7 +12568,7 @@ ${html}</body></html>`);
                     {swimView === "athletes" && (
                       <div style={{ padding: "10px 0 20px" }}>
                         <SwimTeamsView teams={swimTeamLib} saveTeams={persistSwimTeams} athletes={swimAthletes} saveAthletes={saveSwimAthletesFromTeams} onOpenFiles={() => setSwimView("files")}
-                          coach={swimCoachCode && swimCoachTeam ? { code: swimCoachCode, team: swimCoachTeam, n: asList(swimCoachMe && swimCoachMe.roster).length } : null} onJoin={joinSwimOwnTeam} />
+                          coach={swimCoachCode && swimCoachTeam ? { code: swimCoachCode, team: swimCoachTeam, n: asList(swimCoachMe && swimCoachMe.roster).length } : null} onJoin={joinSwimOwnTeam} onMerge={mergeSwimAthletes} onUnmerge={unmergeSwimAthletes} />
                       </div>
                     )}
 

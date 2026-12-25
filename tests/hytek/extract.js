@@ -12,6 +12,10 @@ const NAMES = [
  "heatSheetHtml","psychSheetHtml","laneSheetsHtml","teamListHtml","evTitle","normLiveSession","swimTeamName","meetResultsCl2","SWIM_HOST_FIELDS","swimDetail",
  "swimDisplayName","swimBuildUsaId","swimRosterFromHy3","swimHostDetails","swimFillBlanks","mergeInviteSubmission","SWIM_ROW_KEYS","swimStableJson","swimCleanRow",
  "swimAthleteDetails","swimRowFromAthlete","swimSameSwimmer","swimSamePerson","swimFillNames","resultKey","eventKey","swimReconcileTeam","swimPushAthleteEdits",
+ "SWIM_NICKNAMES","swimTypos","swimDupWhy","swimFindDups","swimSwimsOf","swimDupOrder","swimTimeKey","swimUnionTimes","swimMergeTwo","swimMergeIn","swimUnmerge",
+ "swimRelink","swimUnlink","swimNameKey","swimRowOf","swimPairRows","swimDbJson","swimSyncId","swimSwimKey","swimUnionSwims","swimBetterTimes","swimPullMerge","swimInviteEvents",
+ "swimSubStale","swimInviteCounts","swimFillOwnTeam","ribbonRows","swimEntryFromAthlete","swimResultIsFor","swimLaneResult","swimApplyLanes","swimFinishedHeats",
+ "swimLaneHas","swimRecordMeetTimes","swimUnseededNext","swimPubMeet","swimMeetFromPub","swimQualifies",
  "resultsRowsAll","resultsRowsOf","resultsEventsOf","resultsDate","resultsReportHtml","openResultsReport"];
 function extract(src, name) {
   const re = new RegExp(`^\\s*(function ${name}\\s*\\(|const ${name}\\s*=)`, "m");
