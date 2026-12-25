@@ -36,7 +36,7 @@ module.exports = async function make(root, modules, { width = 360 } = {}) {
       see: (t, ms) => wait(() => pg.evaluate(([src, fl, s]) => { const x = window.__t.text(); return s ? x.includes(s) : new RegExp(src, fl).test(x); }, t instanceof RegExp ? [t.source, t.flags, null] : [null, null, t]), `"${t}"`, ms),
       text: () => pg.evaluate(() => window.__t.text()), buttons: () => pg.evaluate(() => window.__t.buttons()), fields: () => pg.evaluate(() => window.__t.fields()),
       db: async p => { const t = JSON.parse(await pg.evaluate(() => window.__fbDump())); return p.split("/").reduce((o, k) => o == null ? o : o[k], t); },
-      saved: async () => { await sleep(200); return blob; }, dialogs: async () => dialogs, denied: () => pg.evaluate(() => window.__fbErrors),
+      saved: async () => { await sleep(200); return blob; }, dialogs: async () => dialogs, eval: f => pg.evaluate("(" + f + ")()"), denied: () => pg.evaluate(() => window.__fbErrors),
       reload: async () => { await pg.reload(); await wait(() => pg.evaluate(() => !!(window.firebase && document.querySelector("#root button"))), "the app", 40000); return page; },
       close: async () => { pages.splice(pages.indexOf(page), 1); await ctx.close(); }, wide: () => pg.evaluate(() => window.__t.wide()),
       shot: async f => { await pg.evaluate(() => document.fonts && document.fonts.ready).catch(() => {}); await sleep(150); await pg.screenshot({ path: f + ".jpg", type: "jpeg", quality: 72, animations: "disabled" }); } });
