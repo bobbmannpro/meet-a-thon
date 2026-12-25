@@ -29,6 +29,11 @@ module.exports = async function make(root, modules, { width = 360 } = {}) {
     const at = id => pg.locator(`[data-t="${id}"]`);
     return Object.assign(page, {
       press: async (t, o = {}) => { const id = await wait(() => pg.evaluate(([a, b, c]) => window.__t.press(a, b, c), [t, o.nth || 0, o.within || null]), `"${t}"`, o.ms); await at(id).click({ timeout: 6000 }); await sleep(o.wait || 90); },
+      // A finger on the glass, x and y as parts of the button (0.85 = near its right side): the browser itself makes the press and the click that follows it.
+      tap: async (t, o = {}) => { const id = await wait(() => pg.evaluate(([a, b, c]) => window.__t.press(a, b, c), [t, o.nth || 0, o.within || null]), `"${t}"`, o.ms), l = at(id);
+        await l.evaluate(e => { const r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight - 200 && getComputedStyle(e.closest("[style*='position: fixed']") || e).position !== "fixed") e.scrollIntoView({ block: "center" }); }); const b = await l.boundingBox();
+        for (let i = 0; i < (o.times || 1); i++) await (small ? pg.touchscreen.tap(b.x + b.width * (o.x == null ? 0.5 : o.x), b.y + b.height * (o.y == null ? 0.5 : o.y)) : pg.mouse.click(b.x + b.width * (o.x == null ? 0.5 : o.x), b.y + b.height * (o.y == null ? 0.5 : o.y))); await sleep(o.wait || 90); },
+      box: async (t, o = {}) => { const id = await wait(() => pg.evaluate(([a, b, c]) => window.__t.press(a, b, c), [t, o.nth || 0, o.within || null]), `"${t}"`, o.ms); return at(id).boundingBox(); },
       type: async (f, v, o = {}) => { const id = await wait(() => pg.evaluate(([a, b]) => window.__t.field(a, b), [f, o.nth || 0]), `box "${f}"`), l = at(id);
         if (await l.evaluate(e => e.tagName) === "SELECT") { const val = await l.evaluate((e, v) => { const op = [...e.options].find(x => x.value === v || x.textContent.trim() === v || x.textContent.includes(v)); return op ? op.value : null; }, v); if (val == null) throw new Error(`${name}: no "${v}" in "${f}"`); await l.selectOption(val); }
         else { await l.fill(v); if (o.enter) await l.press("Enter"); if (!o.stay) await l.blur().catch(() => {}); } await sleep(60); },

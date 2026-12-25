@@ -185,3 +185,14 @@ exports.screens = async ({ D, A, check, shot }) => {
   const l = await D.open("lane timer", { user: person("timer9", "Tess Timer"), url: SITE, store: { "tm-role": "timer" } }); await D.sleep(300); await shot(l, "lane-join"); const s = await D.open("spectator", { user: person("spec9", "Sam Spec"), url: SITE, store: { "tm-role": "spectator" } }); await D.sleep(300); await shot(s, "spectator-join");
   const n = await D.open("new person", { user: null, url: SITE }); await D.sleep(300); await shot(n, "welcome");
 };
+
+// Looking around (temporary).
+exports.look = async ({ D, check, shot }) => {
+  seedDb(D); const p = await openHost(D); const say = async t => console.log(`== ${t}\n   ${(await p.text()).slice(80, 700)}\n   BTN ${(await p.buttons()).slice(8).join(" | ").slice(0, 700)}\n   TYPING ${await p.eval("() => document.activeElement && document.activeElement.tagName + ' ' + (document.activeElement.getAttribute('aria-label') || '')")}`);
+  await p.press("/Try a sample meet/"); await p.press("Race"); await p.press("/Heat 1 . /"); await shot(p, "ready");
+  await p.tap("▶ START", { x: 0.85 }); await say("START tapped near its right side"); await shot(p, "after-start-right");
+  await p.press("All heats").catch(() => {}); await p.press("/Heat 1 . /", { nth: 0 }).catch(() => {}); await say("heat 1 again");
+  if (/▶ START/.test(await p.text())) await p.tap("▶ START", { x: 0.3 }); await say("START tapped on the left"); await D.sleep(2100); await shot(p, "swimming");
+  for (let i = 0; i < 3; i++) { await p.tap("FINISH", { nth: 0, x: 0.3 }); await say("FINISH tapped, " + (i + 1)); await shot(p, "finish-" + (i + 1)); }
+  await D.sleep(3300); await say("3.3 s later"); await shot(p, "no-tap-yet"); await p.tap("FINISH", { nth: 0 }); await say("4 in"); await p.tap("FINISH", { nth: 0 }); await say("all in"); await shot(p, "all-in"); await D.sleep(3500); await say("next?"); await shot(p, "next");
+};
