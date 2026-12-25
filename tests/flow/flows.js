@@ -62,10 +62,7 @@ exports.race = async ({ D, A, check, shot }) => {
   const swimmer = (await t4.text()).match(/Heat 1([A-Z][a-z]+ [A-Z][a-z]+)/);
   await p.press("▶ START"); await t4.see(/Race in progress/); await D.sleep(2300); await t4.press("STOP"); await p.see(/Waiting for 2 lanes/);
   // The host's page reloads in the middle of the heat.
-  p = await p.reload(); await p.see(/Made-Up Meet/); await shot(p, "host-home-live");
-  await p.press("Load"); await D.sleep(900); let txt = await p.text();
-  if (!/Waiting for 2 lanes/.test(txt)) { await p.press("Race").catch(() => {}); await D.sleep(400); txt = await p.text(); }
-  check("after a reload the heat is still running, with the finish that was in", /Waiting for 2 lanes/.test(txt), txt.slice(0, 500));
+  p = await p.reload(); await p.see(/Waiting for 2 lanes/); check("after a reload the heat is still running, with the finish that was in", true); await shot(p, "host-back-in-the-race");
   await p.press("FINISH", { nth: 0 }); await D.sleep(150); await p.press("FINISH", { nth: 0 }); await p.see(/stopped/);
   // Fix a time by hand.
   await p.press("/^Fix lane . time/", { nth: 0 }); await D.sleep(100); await shot(p, "host-fix-time"); await p.type("/time/i", "31.55"); await D.sleep(500);
@@ -97,6 +94,9 @@ exports.coach = async ({ D, A, check, shot }) => {
   // One comes out and it is turned in again: the others keep their entry.
   await c.press("Change entries"); await c.press("Freestyle 50", { nth: 1 }); await c.press("/^Submit/"); await c.see(/Turned in/); await D.sleep(2200);
   const m2 = await meetOf(p), e2 = Object.values(m2.meetEntries || {}); check("changed entries replace the old ones, the rest keep their place", e2.length === 3 && e2.every(e => ents.some(x => x.id === e.id)), JSON.stringify(e2.map(e => e.name)));
+  // The host renames the meet: the coach's page follows.
+  await c.press("Change entries"); await p.press("Setup"); await p.press("/^Meet name & code/").catch(() => {}); await p.type("Summer Invitational", "Made-Up Meet Two"); await c.see(/Made-Up Meet Two/); check("a changed meet name reaches an invited coach", true);
+  await p.press("Meets"); await p.press("Invite email");
   // The host locks the entries: the coach's meet-day page opens.
   await p.press("/Finalize|Lock/"); await p.press("Lock entries"); await D.sleep(1900);
   await c.press("Meets"); await c.see(/Meet day|lanes/i); await c.press("My lanes");
@@ -143,4 +143,20 @@ exports.devices = async ({ D, check }) => {
   await a.press("Add swimmer"); await a.type("Swimmer name", "Ivy Lake"); await a.press("Add swimmer"); await b.see(/Ivy Lake/); check("a swimmer added on the phone shows on the laptop", true);
   await b.press("/Cai Deck/"); await b.press("/Delete swimmer/"); await D.sleep(200); await a.press("Done"); await a.press("Add swimmer"); await a.type("Swimmer name", "Zoe Hart"); await a.press("Add swimmer"); await D.sleep(300);
   const names = Object.values(await a.db("users/" + HOST.uid + "/swimAthletes")).map(x => x.name).sort().join(); check("a delete on the laptop stays deleted when the phone saves next", names === "Bea Pool,Ivy Lake,Zoe Hart", names);
+};
+
+// Every other page once, with the ready-made sample meet: does it open, and does it fit the screen?
+exports.screens = async ({ D, A, check, shot }) => {
+  const roster = [["Ella", "Reef", "2015-07-07"], ["Cai", "Deck", "2015-05-05"]].map(([f, l, dob]) => ({ name: f + " " + l, firstName: f, lastName: l, gender: "Girls", dob, group: "Gold" }));
+  seedDb(D, { swimTeams: { SHRK: { code: "SHRK", abbr: "SHRK", name: "Shark Bay", color: "#0E8A7A", ownerUid: COACH.uid, at: 1 } }, swimCoaches: { [COACH.uid]: { teamCode: "SHRK", roster } } });
+  const p = await openHost(D); await p.press("/Try a sample meet/"); await D.sleep(500); await shot(p, "sample-loaded");
+  const step = async (name, ...go) => { try { for (const g of go) await p.press(g); await D.sleep(250); await shot(p, name); check(name + " opens", (await p.text()).length > 60); } catch (e) { check(name + " opens", false, e.message); } };
+  await step("setup-name", "Setup"); await step("setup-pool", "/^Pool & lanes/"); await step("setup-events", "/^Events & heats/"); await step("setup-event-open", "Open all"); await step("setup-add-event", "Add event");
+  await step("setup-who", "/^Who.s swimming/"); await step("setup-who-events", "By event"); await step("setup-who-relays", "/^Relays$/"); await step("setup-save", "/Save & start/");
+  await step("race-heats", "Race"); await step("race-scratch", "Scratch"); await step("race-close", "/^(Done|Close)/"); await step("race-relays", "Relays"); await step("race-close-2", "/^(Done|Close)/"); await step("race-combine", "Combine"); await step("race-close-3", "/^(Done|Close)/");
+  await step("results", "Results"); await step("results-scores", "Team scores"); await step("results-enter", "Enter times");
+  await step("files", "Meets", "Import & export"); await step("past-meets", "Meets", "/^Past meets/"); await step("how-to", "Meets", "How a meet runs"); await step("profile", "Profile");
+  const c = await D.open("coach", { user: COACH, url: SITE, store: { "tm-role": "host" } }); await c.press("My team"); await D.sleep(300); await shot(c, "coach-home-empty"); await c.press("/tap for roster/"); await D.sleep(300); await shot(c, "coach-roster"); await c.press("/Open Ella Reef|Ella Reef/"); await D.sleep(300); await shot(c, "coach-swimmer");
+  const l = await D.open("lane timer", { user: person("timer9", "Tess Timer"), url: SITE, store: { "tm-role": "timer" } }); await D.sleep(300); await shot(l, "lane-join"); const s = await D.open("spectator", { user: person("spec9", "Sam Spec"), url: SITE, store: { "tm-role": "spectator" } }); await D.sleep(300); await shot(s, "spectator-join");
+  const n = await D.open("new person", { user: null, url: SITE }); await D.sleep(300); await shot(n, "welcome");
 };

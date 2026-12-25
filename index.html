@@ -4445,9 +4445,9 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
             </div>
           ) : (
             <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-              <button onClick={() => setNewSw({ name: "", gender: "Girls", dob: "" })} style={{ flex: 1, minHeight: 56, borderRadius: 14, border: `2px dashed ${TM.line}`, background: "#FFFFFF", color: TM.ink, fontSize: "clamp(13px, 3.9vw, 15px)", fontWeight: 900, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 5, whiteSpace: "nowrap", padding: "0 6px" }}>
+              <button onClick={() => setNewSw({ name: "", gender: "Girls", dob: "" })} style={{ flex: 1, minHeight: 56, borderRadius: 14, border: `2px dashed ${TM.line}`, background: "#FFFFFF", color: TM.ink, fontSize: "clamp(13px, 3.9vw, 15px)", fontWeight: 900, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 5, minWidth: 0, lineHeight: 1.15, padding: "0 6px" }}>
                 <PdIcon name="plus" size={20} width={3} />Add a swimmer</button>
-              <button onClick={() => fileRef.current && fileRef.current.click()} style={{ flex: 1, minHeight: 56, borderRadius: 14, border: `2px dashed ${TM.line}`, background: "#FFFFFF", color: TM.ink, fontSize: "clamp(13px, 3.9vw, 15px)", fontWeight: 900, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 5, whiteSpace: "nowrap", padding: "0 6px" }}>
+              <button onClick={() => fileRef.current && fileRef.current.click()} style={{ flex: 1, minHeight: 56, borderRadius: 14, border: `2px dashed ${TM.line}`, background: "#FFFFFF", color: TM.ink, fontSize: "clamp(13px, 3.9vw, 15px)", fontWeight: 900, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 5, minWidth: 0, lineHeight: 1.15, padding: "0 6px" }}>
                 <PdIcon name="up" size={20} />From Team Manager</button>
               <input ref={fileRef} type="file" multiple accept=".hy3,.zip,.HY3,.ZIP" style={{ display: "none" }} onChange={e => { const f = Array.from(e.target.files || []); e.target.value = ""; if (f.length) fromFile(f); }} />
             </div>
@@ -5433,7 +5433,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
             border: `2px solid ${filt === k ? TM.ink : TM.line}`, background: filt === k ? TM.ink : "#FFFFFF", color: filt === k ? "#FFFFFF" : TM.ink,
             fontWeight: 900, fontSize: 14, display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
             {dot && <span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: "50%", background: dot, flex: "none" }} />}{label}</button>);
-        const bigBtn = { flex: 1, minHeight: 56, borderRadius: 14, border: `2px dashed ${TM.line}`, background: "#FFFFFF", color: TM.ink, fontSize: "clamp(13px, 3.9vw, 15px)", fontWeight: 900, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 5, whiteSpace: "nowrap", padding: "0 6px" };
+        const bigBtn = { flex: 1, minHeight: 56, borderRadius: 14, border: `2px dashed ${TM.line}`, background: "#FFFFFF", color: TM.ink, fontSize: "clamp(13px, 3.9vw, 15px)", fontWeight: 900, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 5, minWidth: 0, lineHeight: 1.15, padding: "0 6px" };
         return (<div>
           <PdHead icon="people" color={color} title="Roster" sub={list.length ? `${list.length} swimmer${list.length === 1 ? "" : "s"}${noId ? ` · ${noId} need${noId === 1 ? "s" : ""} a USA ID` : " · all have USA IDs"}` : "Your swimmers, ready for every meet."} />
           <div style={{ display: "flex", gap: 8 }}>
@@ -8681,7 +8681,7 @@ ${html}</body></html>`);
           auth.signOut();
           setUserProfile(null); setNeedProfile(false);
           // This phone's copy belongs to the account that just left; the next one must not inherit it.
-          try { ["swim-saved-meets", "swim-teams", "swim-athletes", "swim-archive", "swim-lane-last", "swim-watch-last", "swim-sync"].forEach(k => localStorage.removeItem(k)); } catch (_) {}
+          try { ["swim-saved-meets", "swim-teams", "swim-athletes", "swim-archive", "swim-lane-last", "swim-watch-last", "swim-sync", "swim-open-meet"].forEach(k => localStorage.removeItem(k)); } catch (_) {}
           setSwimSavedMeets([]); setSwimTeamLib([]); setSwimAthletes([]); setSwimArchive([]);
           setSwimMeet({ meetName: "", pool: "25y", lanes: 8, events: [], meetEntries: [] });
           setSwimView("home");
@@ -9647,6 +9647,18 @@ ${html}</body></html>`);
           const entry = { ...existing, meetName: swimMeet.meetName || existing.meetName, ...swimMeetToSave(swimMeet), meetUid: swimMeet.meetUid || existing.meetUid || null };
           if (swimDbJson(entry) !== swimDbJson(existing)) persistSwimMeets(list.map(m => m.id === entry.id ? { ...entry, updatedAt: Date.now() } : m));
         };
+        // A live meet comes back by itself when this page was closed or reloaded in the
+        // middle of it (phones do that to a page left in the background), on this device only.
+        useEffect(() => { if (swimMeet && swimMeet._id) { try { localStorage.setItem("swim-open-meet", JSON.stringify({ id: swimMeet._id, live: !!swimLiveCode, at: Date.now() })); } catch (_) {} } }, [swimMeet, swimLiveCode]);
+        const swimReopened = useRef(false);
+        useEffect(() => {
+          if (!swimLibReady || !isHost || view !== "swim" || swimReopened.current) return;
+          swimReopened.current = true;
+          if (swimMeet && (swimMeet._id || (swimMeet.events || []).length)) return;
+          let was = null; try { was = JSON.parse(localStorage.getItem("swim-open-meet") || "null"); } catch (_) {}
+          const m = was && was.live && Date.now() - was.at < 12 * 3600000 && (swimListsRef.current.swimMeets || []).find(x => x.id === was.id && x.live);
+          if (m && swimLoadMeetRef.current) { swimLoadMeetRef.current(m); setSwimView("race"); }
+        }, [swimLibReady, isHost, view]);
         // Leaving the page (closing it, or the phone switching apps) saves right away.
         useEffect(() => {
           const now = () => { if (swimAutosaveNow.current) swimAutosaveNow.current(); }, hid = () => { if (document.visibilityState === "hidden") now(); };

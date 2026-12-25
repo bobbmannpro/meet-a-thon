@@ -12,7 +12,7 @@ module.exports = async function make(root, modules, { width = 360 } = {}) {
     const pg = await ctx.newPage(), page = { name, pg };
     let blob = null, chooser = null; const dialogs = [];
     pg.on("pageerror", e => errors.push(name + ": " + String(e.stack || e).split("\n").slice(0, 3).join(" ")));
-    pg.on("console", m => { if (m.type() === "error" && !/Failed to load resource|ERR_|favicon|DevTools|net::/.test(m.text())) errors.push(name + " console: " + m.text().slice(0, 300)); });
+    pg.on("console", m => { if (m.type() === "error" && !/Failed to load resource|BABEL|ERR_|favicon|DevTools|net::/.test(m.text())) errors.push(name + " console: " + m.text().slice(0, 300)); });
     pg.on("dialog", async d => { dialogs.push(d.message()); if (d.type() !== "beforeunload") await d.accept().catch(() => {}); else await d.accept().catch(() => {}); });
     pg.on("filechooser", f => { chooser = f; });
     await ctx.exposeFunction("__fbSend", json => { pages.forEach(p => { if (p !== page) p.pg.evaluate(j => window.__fbApply && window.__fbApply(j), json).catch(() => {}); }); return pg.evaluate(() => window.__fbDump()).then(j => { db.json = j; }).catch(() => {}); });

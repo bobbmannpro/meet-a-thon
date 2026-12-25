@@ -1,5 +1,40 @@
 # Changelog
 
+## 2026-12-24: finished gaps, the same swimmer twice, and a full run-through
+
+On the test copy only (branch claude/project-thread-in0w4h). Not live yet. It also carries the Dec 22 open gaps and the Dec 17 Spectator rename below, so one yes puts all of it live.
+
+**New: the same swimmer twice (Swim teams)**
+- A team with possible doubles shows a gold "Same swimmer twice?" card. Tap it and the two profiles sit side by side: green = where they match, blue + where only one has it, amber where they differ (tap the right one). Under them is the one swimmer you would end up with.
+- "Same swimmer" puts them together and keeps every time from both. "Two swimmers" keeps them apart and never asks again. Undo is right there, and stays on the swimmer's page.
+- Nothing is ever put together by itself. Twins, girls and boys, birthdays that don't match, and two swimmers with times in the same race are never offered.
+- The other name and USA ID are remembered, so the next results file finds the one swimmer. The coach roster and meet entries follow.
+- "In here twice?" on a swimmer's page puts any two side by side by hand.
+
+**Hosts**
+- Seeding again, a late entry or a corrected seed time never clears a time that was swum, never moves the heat on the blocks, and keeps scratches.
+- Deleting an event lets go of its entries, and its number isn't used again.
+- A live meet comes back by itself when the page is reloaded or closed in the middle of a heat: the clock, the finishes and the lane phones carry on. Every change is saved right away when the page is left.
+- Race page: tap "fix" on a time to clear it or type the right one; FINISH is there for lanes covered by a phone too; the four buttons on top have their word under the picture; coaches' meet-day adds show on the heats list, not only on the home page.
+- Relays: "start at the other end" was wrong for a 100 relay in a 25 pool. The timers stand where the race finishes, so it now goes by the whole distance.
+- A lane timer's "I'm ready" now goes where the database lets a timer's phone write. Before, only the host's own phone could light it.
+- Best times: a DQ or a corrected time takes the best time back and brings the old one with it.
+- Results: ties share a place on relay ribbons, scratched lanes stay out of results and files, a meet with only relay times can be saved for Team Manager, age groups in the .cl2 are written the way Team Manager reads them.
+- The same entries file brought in twice keeps every swimmer's lane. Two swimmers with one name stay two.
+- One account on two devices: what one saves shows on the other, a delete stays deleted, and a save made with no signal isn't lost.
+
+**Coaches**
+- If the host changes the events, date or name after inviting, the coach's page follows and says so.
+- Turning entries in again keeps meet-day adds, relay swimmers and each swimmer's lane. A coach can take everyone out.
+- Two swimmers with the same name each have their own scratch and their own details. Editing one roster row no longer drops the other.
+- Meet day and results show who is on each relay. The coach's Team Manager file has their own swimmers' legal names, birthdays and USA IDs.
+
+**Lane timers and spectators**
+- Lane phone: Undo and Put back sit in one fixed spot. A second press or a clicker bounce never changes a time, and a late press never lands in the next heat.
+- Spectators see finished heats with places, ties, DQs and corrected times, and can cheer for a relay swimmer by name.
+
+**Tests:** 60 new checks in tests/meet, and tests/flow runs a made-up meet through the site in Chrome on every change (host, coach, lane phones, spectator, two devices) at phone and computer size, with a stand-in for the database. Made-up swimmers only.
+
 ## 2026-12-22: open gaps from the Dec 15 test run
 
 On the test copy only (branch claude/project-thread-krs5vd). Not live yet.
