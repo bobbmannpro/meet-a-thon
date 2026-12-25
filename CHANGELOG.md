@@ -2,7 +2,7 @@
 
 ## 2026-12-24: finished gaps, the same swimmer twice, and a full run-through
 
-On the test copy only (branch claude/project-thread-in0w4h). Not live yet. It also carries the Dec 22 open gaps and the Dec 17 Spectator rename below, so one yes puts all of it live.
+Live on swimmeet.studio Dec 24, 2026, on Bobby's yes. It went live together with the Dec 22 open gaps and the Dec 17 Spectator rename below.
 
 **New: the same swimmer twice (Swim teams)**
 - A team with possible doubles shows a gold "Same swimmer twice?" card. Tap it and the two profiles sit side by side: green = where they match, blue + where only one has it, amber where they differ (tap the right one). Under them is the one swimmer you would end up with.
@@ -43,7 +43,7 @@ On the test copy only (branch claude/project-thread-in0w4h). Not live yet. It al
 
 ## 2026-12-22: open gaps from the Dec 15 test run
 
-On the test copy only (branch claude/project-thread-krs5vd). Not live yet.
+Live on swimmeet.studio Dec 24, 2026, with the entry above.
 
 - **Results for Team Manager:** the host can now save the whole meet as a Hy-Tek results file (.cl2): "Results for Team Manager (.cl2)" under the times on the Results tab, and "Team Manager (.cl2)" on the Results card in Import & export. Every team is in it. Relays go out too (an E0 line per relay with an F0 line for each leg, in leg order), for the host's file and for each coach's own team file.
 - **Relays in entries files:** a Team Manager entries file (.hy3) now brings in its relays: team, letter, seed time and the four swimmers in order. A leg swimmer who swims no individual events still gets added to the team. All 7 relays in the Drive entries files come in (one has 3 legs in the file itself).
