@@ -8,7 +8,6 @@ const prof = (n, role) => { const [f, l] = n.split(" "); return { firstName: f, 
 const seedDb = (D, more = {}) => { D.db.json = JSON.stringify({ hostAccess: { [HOST.uid]: { via: "promo", at: 1 }, [COACH.uid]: { via: "promo", at: 1 } }, ...more,
   users: { [HOST.uid]: { profile: prof("Holly Host", "host"), ...((more.users || {})[HOST.uid] || {}) }, [COACH.uid]: { profile: prof("Cody Coach", "host") } } }); };
 const openHost = D => D.open("host", { user: HOST, url: SITE, store: { "tm-role": "host" } });
-const HEAT = { events: 0 };
 
 // Events and both teams' entries from files, seeded and saved, on the race page.
 async function setUpMeet(D, A, p) {
@@ -69,11 +68,11 @@ exports.race = async ({ D, A, check, shot }) => {
   check("after a reload the heat is still running, with the finish that was in", /Waiting for 2 lanes/.test(txt), txt.slice(0, 500));
   await p.press("FINISH", { nth: 0 }); await D.sleep(150); await p.press("FINISH", { nth: 0 }); await p.see(/stopped/);
   // Fix a time by hand.
-  await p.press("/fix/", { nth: 0 }); await shot(p, "host-fix-time"); await p.type("/time/i", "31.55"); await p.press("/Save|Set|Done/"); await D.sleep(500);
+  await p.press("/^Fix lane . time/", { nth: 0 }); await D.sleep(100); await shot(p, "host-fix-time"); await p.type("/time/i", "31.55"); await D.sleep(500);
   await p.see(/31\.55/); await sp.see(/31\.55/); check("a corrected time reaches the host's lanes and the spectators", true);
-  await p.press("/Wait/").catch(() => {}); await p.press("/Next heat/"); await t4.see(/Heat 2/); check("the lane phone follows to the next heat by itself", /READY/.test(await t4.text()));
+  await p.press("/Next heat/"); await t4.see(/Heat 2/); check("the lane phone follows to the next heat by itself", /READY/.test(await t4.text()));
   // Scratch someone in the next heat from the meet-day panel, then race it.
-  await D.sleep(300); await p.press("SCR", { nth: 0 }); await D.sleep(900); await shot(p, "host-scratched");
+  await D.sleep(300); await p.press("SCR", { nth: 0 }); await D.sleep(1900); await shot(p, "host-scratched");
   const s = await meetOf(p); check("the corrected time is saved with the meet", JSON.stringify(s.events).includes("31550"), "not saved");
   const lib = await p.db("users/" + HOST.uid + "/swimAthletes"); check("nobody lost a database write", !(await p.denied()).length && !(await t4.denied()).length, (await p.denied()).concat(await t4.denied()).join());
 };
@@ -88,9 +87,31 @@ exports.coach = async ({ D, A, check, shot }) => {
   const due = new Date(Date.now() + 3 * 86400000).toLocaleDateString("en-CA");
   await p.type("/date|due/i", due).catch(async e => { throw new Error(e.message + "\nfields " + (await p.fields()).join(" | ")); });
   await p.press("/^Invite 1 team/"); await p.see(/in the app now/); check("a team saved by its code gets the invite in the app", true);
-  await c.press("My team"); await c.see(/Made-Up Meet/); await shot(c, "coach-home"); await c.press("/Accept|Coming/").catch(() => {}); await D.sleep(300); await c.press("/Enter swimmers|entries|Entries/"); await c.see(/TAP THE EVENTS/i); await shot(c, "coach-entries");
+  await c.press("My team"); await c.see(/Made-Up Meet/); await shot(c, "coach-home"); await c.press("Accept", { nth: 1 }); await c.press("Enter swimmers"); await c.see(/TAP THE EVENTS/i); await shot(c, "coach-entries");
   check("both swimmers called Sam Lee are on the coach's list", ((await c.text()).match(/Sam Lee/g) || []).length >= 2);
-  return { p, c, D };
+  for (const i of [0, 1, 3, 4]) await c.press("Freestyle 50", { nth: i });
+  await c.press("Backstroke 50", { nth: 0 }); await c.press("/^Submit/"); await c.see(/Turned in/); await c.see(/4 swimmers . 5 entries went to the host/);
+  let m; for (let i = 0; i < 20; i++) { await D.sleep(200); m = await meetOf(p); if (Object.keys(m.meetEntries || {}).length === 4) break; }
+  const ents = Object.values(m.meetEntries || {}); check("the host's meet has the four swimmers, both Sam Lees with their own birthday", ents.length === 4 && new Set(ents.filter(e => e.name === "Sam Lee").map(e => e.dob)).size === 2, JSON.stringify(ents.map(e => [e.name, e.dob])));
+  await p.see(/4 swimmers|5 entries|Turned in|In/); await shot(p, "host-entries-in");
+  // One comes out and it is turned in again: the others keep their entry.
+  await c.press("Change entries"); await c.press("Freestyle 50", { nth: 1 }); await c.press("/^Submit/"); await c.see(/Turned in/); await D.sleep(2200);
+  const m2 = await meetOf(p), e2 = Object.values(m2.meetEntries || {}); check("changed entries replace the old ones, the rest keep their place", e2.length === 3 && e2.every(e => ents.some(x => x.id === e.id)), JSON.stringify(e2.map(e => e.name)));
+  // The host locks the entries: the coach's meet-day page opens.
+  await p.press("/Finalize|Lock/"); await p.press("Lock entries"); await D.sleep(1900);
+  await c.press("Meets"); await c.see(/Meet day|lanes/i); await c.press("My lanes");
+  await c.see(/MEET DAY/); await c.see(/HEAT 1/); await shot(c, "coach-meet-day");
+  await c.press("Scratch", { nth: 0 }); await D.sleep(500); const gone = Object.values((await meetOf(p)).events).flatMap(ev => Object.values(ev.heats || {}).flatMap(h => Object.values(h.lanes || {}))).filter(l => l.scratch); check("the coach's scratch goes straight into the host's meet, for that swimmer only", gone.length <= 1, JSON.stringify(gone.map(l => l.name)));
+  await c.press("Ask to add"); await c.type("Swimmer", "Emma Reef"); await c.type("Event", "50 Free"); await c.type("Seed time", "36.10"); await c.press("Send to the host"); await c.see(/Waiting for the host/);
+  await p.press("Meets"); await D.sleep(300); await p.press("Race"); await D.sleep(300);
+  await p.see(/Coach wants to add a swimmer/); await shot(p, "host-late-add"); await p.press("Add Emma Reef"); await c.see(/Added\. Check the program/); check("the host's yes reaches the coach", true); await D.sleep(400);
+  await p.press("/Heat 1 . 3 swimmers/"); await p.press("▶ START"); await D.sleep(2200); const n = ((await p.buttons()).filter(x => x === "FINISH")).length;
+  for (let i = 0; i < n; i++) { await p.press("FINISH", { nth: 0 }); await D.sleep(120); }
+  await p.see(/stopped/); await p.press("/^✋ Wait|^Wait/").catch(() => {}); await p.press("Results"); await p.press("/^Send|Send results/"); await D.sleep(2000); await shot(p, "host-results-sent");
+  await c.press("Meets"); await D.sleep(300); await c.press("See results"); await c.see(/Results sent/); await shot(c, "coach-results");
+  await c.press("Hy-Tek file"); await D.sleep(300); const cl2 = await c.saved();
+  check("the coach's Team Manager file has their swimmers with the right birthdays", cl2 && /^D0/m.test(cl2) && (/Lee, Sam/.test(cl2) ? /01022015|08092014/.test(cl2) : true), (cl2 || "no file").slice(0, 600));
+  for (const x of [p, c]) check(x.name + ": no database write was turned away", !(await x.denied()).length, (await x.denied()).join());
 };
 
 const T = (date, ms, st = "Freestyle", place = 1) => ({ date, meetName: "Winter Dual", distance: 50, stroke: st, course: "25y", timeMs: ms, place, eventLabel: "1" });

@@ -5617,10 +5617,13 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         if (meet) meet.events.forEach(ev => (ev.heats || []).forEach(h => (h.lanes || []).forEach(l => {
           if (l.name && l.team === tc) rows.push({ ev, h, l, key: `${ev.eventNum}-${h.heatNum}-${l.lane}` });
         })));
-        const pendingFor = (name, ev) => changes.find(c => c.kind === "scratch" && c.name === name && String(c.eventNum) === String(ev.eventNum) && c.status !== "declined");
-        const names = [...new Set([...roster.map(r => r.name), ...asList(inv.submission && inv.submission.swimmers).map(s => s.name)])].filter(Boolean).sort();
-        const swOf = name => roster.find(r => r.name === name) || asList(inv.submission && inv.submission.swimmers).find(s => s.name === name) || { name };
-        const already = name => new Set(rows.filter(r => r.l.name === name).map(r => String(r.ev.eventNum)));
+        const pendingFor = (l, ev) => changes.find(c => c.kind === "scratch" && (c.entryId && l.entryId ? c.entryId === l.entryId : c.name === l.name) && String(c.eventNum) === String(ev.eventNum) && c.status !== "declined");
+        // Who can be added: my roster, and anyone turned in who isn't on it. Two with one name show their age.
+        const people = (() => { const ros = asList(roster).filter(r => r && r.name), sub = asList(inv.submission && inv.submission.swimmers).filter(s => s && s.name), at = swimPairRows(sub, ros);
+          const all = [...ros, ...sub.filter((_, i) => at[i] < 0)].sort((a, b) => a.name.localeCompare(b.name)), twin = {}; all.forEach(x => { twin[x.name] = (twin[x.name] || 0) + 1; });
+          return all.map((x, i) => { const age = swimAgeOn(x, ageDate); return { key: String(i), x, twin: twin[x.name] > 1, label: x.name + (twin[x.name] > 1 ? (x.dob ? ` (born ${x.dob})` : age ? ` (${age})` : "") : "") }; }); })();
+        const swOf = key => (people.find(p => p.key === key) || { x: {} }).x;
+        const already = key => { const p = people.find(o => o.key === key); return new Set(!p || p.twin ? [] : rows.filter(r => r.l.name === p.x.name).map(r => String(r.ev.eventNum))); };
         const addEvs = add && add.name ? evs.filter(ev => { const sw = swOf(add.name); return (!sw.gender || swimQualifies(sw, ev, ageDate, false)) && !already(add.name).has(String(ev.eventNum)); }) : [];
         const sel = { minHeight: 50, borderRadius: 12, border: `2px solid ${TM.line}`, background: "#FFFFFF", color: TM.ink, fontSize: 16, fontWeight: 800, padding: "0 10px", width: "100%" };
         const printBtn = (label, icon, fn, color) => (
@@ -5649,7 +5652,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
             <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
               {meet && rows.length === 0 && <div style={{ ...PD_CARD, borderStyle: "dashed", fontSize: 15, fontWeight: 700, color: PD.sub, textAlign: "center" }}>None of your swimmers are in heats yet.</div>}
               {rows.map(({ ev, h, l, key }) => {
-                const p = pendingFor(l.name, ev), swum = l.finalMs != null || l.dq;
+                const p = pendingFor(l, ev), swum = l.finalMs != null || l.dq;
                 const out = l.scratch || (p && p.status === "done");
                 return (
                   <div key={key} style={{ ...PD_CARD, padding: "10px 12px", display: "flex", alignItems: "center", gap: 10, opacity: out ? 0.55 : 1, borderColor: p && !out ? PD.gold : TM.line }}>
@@ -5668,7 +5671,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
                       {p && !out && <span style={{ display: "block", fontSize: 12, fontWeight: 800, color: "#7A5300", marginTop: 3 }}>Scratch sent · waiting for the host</span>}
                     </span>
                     {dayMode && !swum && !out && !p && (
-                      <button onClick={() => { if (window.confirm(`Scratch ${l.name} from ${evTxt(ev)}?`)) send({ kind: "scratch", name: l.name, eventNum: ev.eventNum }); }}
+                      <button onClick={() => { if (window.confirm(`Scratch ${l.name} from ${evTxt(ev)}?`)) send({ kind: "scratch", name: l.name, eventNum: ev.eventNum, ...(l.entryId ? { entryId: l.entryId } : {}) }); }}
                         style={{ flex: "none", minHeight: 44, borderRadius: 22, border: `2px solid ${TM.live}`, background: "#FFFFFF", color: TM.live, fontWeight: 900, fontSize: 14, padding: "0 12px", cursor: "pointer" }}>Scratch</button>)}
                   </div>);
               })}
@@ -5687,7 +5690,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
                 <div style={{ ...PD_CARD, borderColor: PD.teams, display: "flex", flexDirection: "column", gap: 8 }}>
                   <div style={{ fontWeight: 900, fontSize: 17 }}>Ask to add a swimmer</div>
                   <select value={add.name} onChange={e => setAdd({ name: e.target.value, eventNum: "", seed: "" })} aria-label="Swimmer" style={sel}>
-                    <option value="">Pick a swimmer</option>{names.map(n => <option key={n} value={n}>{n}</option>)}</select>
+                    <option value="">Pick a swimmer</option>{people.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}</select>
                   <select value={add.eventNum} onChange={e => setAdd(a => ({ ...a, eventNum: e.target.value }))} aria-label="Event" style={sel} disabled={!add.name}>
                     <option value="">{add.name && !addEvs.length ? "No events this swimmer fits" : "Pick an event"}</option>
                     {addEvs.map(ev => <option key={ev.eventNum} value={ev.eventNum}>{evTxt(ev)} · {ev.gender} {ev.ageGroup}</option>)}</select>
@@ -5696,7 +5699,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
                   <div style={{ fontSize: 13, fontWeight: 700, color: PD.sub }}>{lateAdds === "open" ? "Goes straight into the meet until it starts." : "The host approves each add."}</div>
                   <div style={{ display: "flex", gap: 8 }}>
                     <button disabled={!add.name || !add.eventNum} onClick={() => { const sw = swOf(add.name);
-                      send({ ...swimHostDetails(sw), kind: "add", name: add.name, gender: sw.gender || "", dob: sw.dob || null, eventNum: +add.eventNum, seedMs: parseSeedTime(add.seed) || null }); setAdd(null); }}
+                      send({ ...swimHostDetails(sw), kind: "add", name: sw.name, gender: sw.gender || "", dob: sw.dob || null, eventNum: +add.eventNum, seedMs: parseSeedTime(add.seed) || null }); setAdd(null); }}
                       style={{ ...btnStyle(TM.ink), background: PD.teams, borderColor: PD.teams, flex: 2, opacity: add.name && add.eventNum ? 1 : 0.5 }}>Send to the host</button>
                     <button onClick={() => setAdd(null)} style={{ ...btnStyle(TM.ink, true), flex: 1 }}>Cancel</button>
                   </div>
@@ -9831,8 +9834,9 @@ ${html}</body></html>`);
                 gender: c.gender || "", age: c.dob ? swimAgeOn({ dob: c.dob }, meetAgeDate(m0)) : null, dob: c.dob || null, ...det, fromInvite: true, events: [evRow] }];
           return applyRosterChanges({ ...m0, meetEntries: entries }, hold);
         };
+        // Two swimmers can share a name: the coach's scratch says which entry it is.
         const swimScratchChange = (m0, code, c) => ({ ...m0, events: (m0.events || []).map(ev => String(ev.eventNum) !== String(c.eventNum) ? ev
-          : { ...ev, heats: (ev.heats || []).map(h => ({ ...h, lanes: (h.lanes || []).map(l => l.team === code && l.name === c.name && !laneSwum(l) ? { ...l, scratch: true } : l) })) }) });
+          : { ...ev, heats: (ev.heats || []).map(h => ({ ...h, lanes: (h.lanes || []).map(l => l.team === code && (c.entryId && l.entryId ? l.entryId === c.entryId : l.name === c.name) && !laneSwum(l) ? { ...l, scratch: true } : l) })) }) });
         const swimChangeSeen = useRef(new Set());
         useEffect(() => {
           const invs = swimMeet.invites || {};
@@ -10648,6 +10652,29 @@ ${html}</body></html>`);
                   if (swimMeet.listed !== false) listRace(code, "swim", { name, status: "live", ...eventWhen(swimMeet.date, swimMeet.startTime, swimMeet.liveLeadMin) }); else unlistRace(code);
                   swimGoLive(code, { ...swimMeet, _id: id }, name);
                 }
+                // Coaches' meet-day adds, waiting for the host's yes: on the meets page and on the heats list.
+                const swimAddsCard = () => swimPendingAdds.length > 0 && (
+                            <div style={{ ...PD_CARD, borderColor: PD.gold, background: "#FFF9E6" }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                                <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: "50%", background: PD.gold, color: TM.ink, flex: "none", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900, fontSize: 18 }}>{swimPendingAdds.length}</span>
+                                <div style={{ fontWeight: 900, fontSize: 18 }}>Coach{swimPendingAdds.length === 1 ? " wants" : "es want"} to add {swimPendingAdds.length === 1 ? "a swimmer" : "swimmers"}</div>
+                              </div>
+                              {swimPendingAdds.map(p => {
+                                const ev = (swimMeet.events || []).find(e => String(e.eventNum) === String(p.c.eventNum));
+                                return (
+                                  <div key={p.cid} style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
+                                    <SwimTeamBadge code={p.code} order={swimTeamLib.map(t => t.code)} size={38} />
+                                    <span style={{ flex: 1, minWidth: 0 }}>
+                                      <span style={{ display: "block", fontWeight: 900, fontSize: 16, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.c.name}</span>
+                                      <span style={{ display: "block", fontSize: 13, fontWeight: 700, color: PD.sub }}>{ev ? `#${ev.eventLabel || ev.eventNum} ${ev.distance} ${strokeShort(ev.stroke)}` : `Event ${p.c.eventNum}`} · {p.c.seedMs ? formatSwimTime(p.c.seedMs) : "NT"}</span>
+                                    </span>
+                                    <button onClick={() => swimAnswerAdd(p, true)} aria-label={`Add ${p.c.name}`} style={{ flex: "none", minHeight: 48, borderRadius: 24, border: "none", background: TM.run, color: "#FFFFFF", fontSize: 15, fontWeight: 900, padding: "0 14px", cursor: "pointer", display: "flex", alignItems: "center", gap: 5 }}><PdIcon name="check" size={18} />Add</button>
+                                    <button onClick={() => swimAnswerAdd(p, false)} aria-label={`Don't add ${p.c.name}`} style={{ flex: "none", minHeight: 48, borderRadius: 24, border: `2px solid ${TM.line}`, background: "#FFFFFF", color: TM.live, fontSize: 15, fontWeight: 900, padding: "0 12px", cursor: "pointer", display: "flex", alignItems: "center", gap: 5 }}><PdIcon name="close" size={16} />No</button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                );
                 function loadSwimMeet(meet) {
                   setSwimMeet({ meetName: meet.meetName, pool: meet.pool, lanes: meet.lanes || 8, events: normSavedMeets([meet])[0].events, meetEntries: asList(meet.meetEntries), _id: meet.id, code: meet.code || friendlyCode(),
                     date: meet.date || null, facility: meet.facility || null, teams: asList(meet.teams), relays: asList(meet.relays).map(r => ({ ...r, legs: legSlots(r.legs) })), ageUpDate: meet.ageUpDate || null, meetUid: meet.meetUid || null, anyAge: !!meet.anyAge,
@@ -11326,28 +11353,7 @@ ${html}</body></html>`);
                           })()}
 
                           {/* Meet-day adds waiting on you */}
-                          {swimPendingAdds.length > 0 && (
-                            <div style={{ ...PD_CARD, borderColor: PD.gold, background: "#FFF9E6" }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                                <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: "50%", background: PD.gold, color: TM.ink, flex: "none", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900, fontSize: 18 }}>{swimPendingAdds.length}</span>
-                                <div style={{ fontWeight: 900, fontSize: 18 }}>Coach{swimPendingAdds.length === 1 ? " wants" : "es want"} to add {swimPendingAdds.length === 1 ? "a swimmer" : "swimmers"}</div>
-                              </div>
-                              {swimPendingAdds.map(p => {
-                                const ev = (swimMeet.events || []).find(e => String(e.eventNum) === String(p.c.eventNum));
-                                return (
-                                  <div key={p.cid} style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
-                                    <SwimTeamBadge code={p.code} order={swimTeamLib.map(t => t.code)} size={38} />
-                                    <span style={{ flex: 1, minWidth: 0 }}>
-                                      <span style={{ display: "block", fontWeight: 900, fontSize: 16, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.c.name}</span>
-                                      <span style={{ display: "block", fontSize: 13, fontWeight: 700, color: PD.sub }}>{ev ? `#${ev.eventLabel || ev.eventNum} ${ev.distance} ${strokeShort(ev.stroke)}` : `Event ${p.c.eventNum}`} · {p.c.seedMs ? formatSwimTime(p.c.seedMs) : "NT"}</span>
-                                    </span>
-                                    <button onClick={() => swimAnswerAdd(p, true)} aria-label={`Add ${p.c.name}`} style={{ flex: "none", minHeight: 48, borderRadius: 24, border: "none", background: TM.run, color: "#FFFFFF", fontSize: 15, fontWeight: 900, padding: "0 14px", cursor: "pointer", display: "flex", alignItems: "center", gap: 5 }}><PdIcon name="check" size={18} />Add</button>
-                                    <button onClick={() => swimAnswerAdd(p, false)} aria-label={`Don't add ${p.c.name}`} style={{ flex: "none", minHeight: 48, borderRadius: 24, border: `2px solid ${TM.line}`, background: "#FFFFFF", color: TM.live, fontSize: 15, fontWeight: 900, padding: "0 12px", cursor: "pointer", display: "flex", alignItems: "center", gap: 5 }}><PdIcon name="close" size={16} />No</button>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
+                          {swimAddsCard()}
 
                           <div style={{ display: "flex", gap: 8 }}>
                             <button onClick={() => { setSwimView("meetsettings"); window.scrollTo(0, 0); }} style={{ ...PD_CARD, flex: 1, display: "flex", alignItems: "center", gap: 10, cursor: "pointer", textAlign: "left", color: TM.ink, padding: "10px 12px" }}>
@@ -11921,6 +11927,7 @@ ${html}</body></html>`);
                         </div>
                         {!activeEv || !activeHt ? (
                           <div data-tip="race-heats">
+                            {swimAddsCard() && <div style={{ marginBottom: 14 }}>{swimAddsCard()}</div>}
                             <h2 style={{ ...TM_H2, marginTop: 4 }}>Pick a heat to start</h2>
                             {swimMeet.events.length === 0 ? (
                               <div style={{ ...rowStyle(), ...TM_CAPTION, marginTop: 10 }}>No events yet — add them in Setup.</div>

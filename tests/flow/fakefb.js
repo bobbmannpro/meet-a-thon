@@ -49,7 +49,7 @@
     const v = get(s.path), j = JSON.stringify(v); if (j === s.last) return; s.last = j; s.fn(snap(s.path, v));
   });
   // The rules that matter to these tests (firebase-rules-in-app-meets.txt and the swimLive block).
-  const denied = p => {
+  const denied = (p, writes) => {
     const k = parts(p), uid = user && user.uid;
     if (k[0] === ".info") return false;
     if (!uid && k[0] !== "swimInvites") return true;
@@ -60,7 +60,7 @@
     }
     if (k[0] === "swimMeetPub") { const h = get("swimMeetPub/" + k[1] + "/hostUid"); return h !== undefined && h !== uid; }
     if (k[0] === "swimInvites") {
-      const inv = get("swimInvites/" + k[1]); if (!inv) return !uid || k.length > 2; if (inv.hostUid === uid) return false;
+      const inv = get("swimInvites/" + k[1]); if (!inv) return !uid || !writes.some(([q, v]) => (q.endsWith(k[1] + "/hostUid") && v === uid) || (v && v.hostUid === uid)); if (inv.hostUid === uid) return false;
       if (k[2] === "submission") return inv.status !== "open";
       if (k[2] === "openedAt") return !!inv.openedAt;
       if (k[2] === "reply") return false;
@@ -75,7 +75,7 @@
   window.__fbDump = () => JSON.stringify(tree);
   const write = writes => {
     writes.forEach(([p, v]) => { if (v !== null) check(v, p); });
-    const no = writes.find(([p]) => denied(p));
+    const no = writes.find(([p]) => denied(p, writes));
     if (no) { window.__fbErrors.push("PERMISSION_DENIED " + no[0]); return Promise.reject(Object.assign(new Error("PERMISSION_DENIED: Permission denied"), { code: "PERMISSION_DENIED" })); }
     apply(writes.map(([p, v]) => [p, v === null ? undefined : clean(v)]));
     return new Promise(r => setTimeout(r, 5));
