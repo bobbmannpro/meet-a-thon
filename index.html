@@ -493,7 +493,7 @@
                                               display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name={icon} size={28} /></span>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontWeight: 900, fontSize: 26, lineHeight: 1.05, color: TM.ink }}>{title}</div>
-              {sub && <div style={{ fontSize: 14, fontWeight: 700, color: PD.sub, marginTop: 3 }}>{sub}</div>}
+              {sub && <div style={{ fontSize: 14, fontWeight: 700, color: PD.sub, marginTop: 3, overflowWrap: "anywhere" }}>{sub}</div>}
             </div>
             {right}
           </div>
@@ -3016,20 +3016,22 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         if (a.gender && b.gender && a.gender !== b.gender) return null;
         const id = p => String(p.usaId || "").toUpperCase().replace(/[^A-Z0-9*]/g, ""), sameId = !!id(a) && id(a) === id(b), idsDiffer = !!id(a) && !!id(b) && !sameId;
         const sameDob = !!a.dob && a.dob === b.dob, dobsDiffer = !!a.dob && !!b.dob && !sameDob;
+        const na = normName(a.name), nb = normName(b.name);
+        // Quick way out, so a big team stays fast: names that share nothing can't be one swimmer.
+        if (!sameId) { if (!na || !nb) return null; const wa = new Set(na.split(" ")); if (!nb.split(" ").some(w => wa.has(w)) && (Math.abs(na.length - nb.length) > 2 || Math.min(na.length, nb.length) < 6 || swimTypos(na, nb) > 2)) return null; }
         // Two different times in one race: that's two swimmers.
         const raced = asList(a.results).some(r => r && r.timeMs != null && !r.dq && asList(b.results).some(s => s && s.timeMs != null && !s.dq && s.date === r.date && s.distance === r.distance && s.stroke === r.stroke
           && (s.eventLabel || "") === (r.eventLabel || "") && (s.course || "25y") === (r.course || "25y") && cutHundredth(s.timeMs) !== cutHundredth(r.timeMs)));
         const warn = [dobsDiffer && "Their birthdays don't match", idsDiffer && "Their USA IDs don't match", raced && "Both have a time in the same race"].filter(Boolean);
         if (sameId) return { level: warn.length ? 1 : 3, why: "Same USA ID", warn };
         if (raced) return null;
-        const na = normName(a.name), nb = normName(b.name); if (!na || !nb) return null;
         const last = p => normName(p.lastName || String(p.name || "").trim().split(/\s+/).slice(1).join(" "));
         const firsts = p => [...new Set([p.firstName, p.legalFirst, p.pref, String(p.name || "").trim().split(/\s+/)[0]].map(normName).filter(Boolean))];
         const la = last(a), lb = last(b), fa = firsts(a), fb = firsts(b);
         const nick = la && la === lb && fa.some(x => fb.some(y => x === y || (Math.min(x.length, y.length) >= 3 && (x.startsWith(y) || y.startsWith(x))) || SWIM_NICKNAMES.some(g => g.includes(x) && g.includes(y))));
         const swapped = la && lb && !nick && fa.includes(lb) && fb.includes(la);
         const typo = !nick && na !== nb && Math.min(na.length, nb.length) >= 6 && swimTypos(na, nb) <= (Math.min(na.length, nb.length) >= 12 ? 2 : 1);
-        const why = na === nb ? "Same name" : nick ? "Same last name, a short first name" : swapped ? "First and last name swapped" : typo ? "Almost the same name" : null;
+        const why = na === nb ? "Same name" : nick ? "Nickname" : swapped ? "First and last name swapped" : typo ? "Almost the same name" : null;
         if (!why) return null;
         if (dobsDiffer) {
           // Another birthday is another swimmer, unless it reads like a slip (day and month swapped, or one digit).
@@ -3289,14 +3291,14 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         const SIGN = { same: { bg: TM.run, icon: "equal" }, diff: { bg: PD.gold, fg: TM.ink, icon: "arrow" }, one: { bg: TM.swim, icon: "plus" } };
         const cell = (k, x, side, st, on) => {
           const v = val[k](x), tap = st === "diff";
-          const style = { flex: "1 1 0", minWidth: 0, minHeight: 50, borderRadius: 12, padding: "6px 8px", border: `3px solid ${tap ? (on ? TM.run : TM.line) : "transparent"}`, background: tap && on ? "#E3F4EA" : v ? "#FFFFFF" : "transparent",
+          const style = { flex: "1 1 0", minWidth: 0, minHeight: tap ? 50 : 38, borderRadius: 12, padding: tap ? "6px 8px" : "2px 8px", border: `3px solid ${tap ? (on ? TM.run : TM.line) : "transparent"}`, background: tap && on ? "#E3F4EA" : v ? "#FFFFFF" : "transparent",
             color: v ? TM.ink : PD.sub, fontSize: k === "usaId" ? 12 : 15, fontWeight: 800, textAlign: "center", overflowWrap: "anywhere", display: "flex", alignItems: "center", justifyContent: "center", gap: 5, font: "inherit", lineHeight: 1.15 };
           const inner = <span style={{ fontSize: k === "usaId" ? 12 : 15, fontWeight: 800 }}>{v || "none"}{tap && <span style={{ display: "block", fontSize: 11, fontWeight: 900, color: on ? TM.run : PD.sub }}>{on ? "✓ Keep" : "Tap to keep"}</span>}</span>;
           return tap ? <button onClick={() => setPick(p => ({ ...p, [k]: side }))} aria-pressed={on} aria-label={`Keep ${v}`} style={{ ...style, cursor: "pointer" }}>{inner}</button> : <span style={style}>{inner}</span>;
         };
         const head = x => (
           <div style={{ flex: "1 1 0", minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 6, textAlign: "center" }}>
-            <SwimmerShape sw={x} size={58} />
+            <SwimmerShape sw={x} size={48} />
             <span style={{ background: PD.gold, color: TM.ink, borderRadius: 999, padding: "3px 10px", fontSize: 13, fontWeight: 900 }}>{swims(x)}</span>
           </div>);
         return (
@@ -3311,8 +3313,8 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
                 const va = val[k](a), vb = val[k](b); if (!va && !vb) return null;
                 const st = va && vb ? (va === vb ? "same" : "diff") : "one", s = SIGN[st], on = pick[k] === "b" ? "b" : "a";
                 return (
-                  <div key={k} style={{ marginTop: 10 }}>
-                    <div style={{ fontSize: 12, fontWeight: 900, letterSpacing: 0.6, color: PD.sub, textAlign: "center", marginBottom: 3, display: "flex", alignItems: "center", justifyContent: "center", gap: 5 }}><PdIcon name={icon} size={15} />{label}</div>
+                  <div key={k} style={{ marginTop: 7 }}>
+                    <div style={{ fontSize: 12, fontWeight: 900, letterSpacing: 0.6, color: PD.sub, textAlign: "center", marginBottom: 2, display: "flex", alignItems: "center", justifyContent: "center", gap: 5 }}><PdIcon name={icon} size={15} />{label}</div>
                     <div style={{ display: "flex", alignItems: "center", gap: 6, background: PD.page, borderRadius: 14, padding: 4 }}>
                       {cell(k, a, "a", st, on === "a")}
                       <span aria-label={st === "same" ? "the same" : st === "diff" ? "different" : "only one has it"} role="img" style={{ flex: "none", width: 28, height: 28, borderRadius: st === "diff" ? 6 : "50%", background: s.bg, color: s.fg || "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -3330,13 +3332,14 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
                 <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: PD.sub }}>{[val.dob(one) && `born ${val.dob(one)}`, swims(one), `${nBest} best time${nBest === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}</span>
               </span>
             </div>
-            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-              <button onClick={() => onSame(pick)} style={{ flex: "1 1 0", minHeight: 76, borderRadius: 14, border: `3px solid ${TM.run}`, background: TM.run, color: "#FFFFFF", fontSize: 17, fontWeight: 900, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4 }}>
+            <div style={{ ...TM_CAPTION, textAlign: "center", marginTop: 8 }}>Same swimmer keeps every time from both. You can undo it.</div>
+            {/* The two answers stay in one spot above the tabs, so nothing has to be scrolled to. */}
+            <div style={{ position: "sticky", bottom: "var(--tm-navh, 0px)", zIndex: 5, display: "flex", gap: 8, marginTop: 4, padding: "8px 0 18px", background: TM.bg }}>
+              <button onClick={() => onSame(pick)} style={{ flex: "1 1 0", minHeight: 66, borderRadius: 14, border: `3px solid ${TM.run}`, background: TM.run, color: "#FFFFFF", fontSize: 17, fontWeight: 900, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4 }}>
                 <PdIcon name="merge" size={26} />Same swimmer</button>
-              <button onClick={onTwo} style={{ flex: "1 1 0", minHeight: 76, borderRadius: 14, border: `3px solid ${TM.ink}`, background: "#FFFFFF", color: TM.ink, fontSize: 17, fontWeight: 900, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4 }}>
+              <button onClick={onTwo} style={{ flex: "1 1 0", minHeight: 66, borderRadius: 14, border: `3px solid ${TM.ink}`, background: "#FFFFFF", color: TM.ink, fontSize: 17, fontWeight: 900, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4 }}>
                 <PdIcon name="people" size={26} />{twoLabel || "Two swimmers"}</button>
             </div>
-            <div style={{ ...TM_CAPTION, textAlign: "center", marginTop: 8 }}>Same swimmer keeps every time from both. You can undo it.</div>
           </div>);
       }
 
@@ -3421,7 +3424,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
               <PdHead icon="merge" color={PD.past} title="Same swimmer twice?" sub={cur ? (dup.pair ? "Look at both, then say." : `${found.length} to look at`) : "All looked at."} />
               <div role="status" style={{ minHeight: 52, borderRadius: 12, border: `2px solid ${dup.did ? TM.run : TM.line}`, background: dup.did ? "#E3F4EA" : PD.page, display: "flex", alignItems: "center", gap: 10, padding: "4px 6px 4px 12px", marginBottom: 12, boxSizing: "border-box" }}>
                 <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 800 }}>{dup.did ? "✓ " + dup.did.text : "Nothing changes until you say."}</span>
-                <button onClick={undo} disabled={!dup.did} style={{ flex: "none", minHeight: 40, borderRadius: 20, border: `2px solid ${TM.ink}`, background: "#FFFFFF", color: TM.ink, fontSize: 14, fontWeight: 900, padding: "0 12px", cursor: "pointer", display: "flex", alignItems: "center", gap: 5, visibility: dup.did ? "visible" : "hidden" }}><PdIcon name="undo" size={18} />Undo</button>
+                <button onClick={undo} disabled={!dup.did} style={{ flex: "none", minHeight: 40, borderRadius: 20, border: `2px solid ${TM.ink}`, background: "#FFFFFF", color: TM.ink, fontSize: 14, fontWeight: 900, padding: "0 12px", cursor: "pointer", display: "flex", alignItems: "center", gap: 5, ...(dup.did ? {} : { display: "none" }) }}><PdIcon name="undo" size={18} />Undo</button>
               </div>
               {cur ? <SwimPairCard key={a.id + b.id} a={a} b={b} why={cur.why} warn={cur.warn}
                 onSame={pick => { onMerge(a, b, pick); next(`${swimMergeTwo(a, b, pick).name} is one swimmer now.`, () => onUnmerge(a.id, b.id)); }}
@@ -10261,7 +10264,7 @@ ${html}</body></html>`);
                          display: "flex", alignItems: "center", gap: 8 }}>
                 <SwimMark size={40} />
                 {/* No room for the wordmark beside a back arrow on a phone. */}
-                {(isHost || atRoleHome) && <span style={{ ...TM_WORD_STYLE, fontSize: 18, textTransform: "none", letterSpacing: -0.4 }}>swimmeet.studio</span>}
+                {(isHost || atRoleHome) && <span style={{ ...TM_WORD_STYLE, fontSize: "clamp(14px, 4.4vw, 18px)", textTransform: "none", letterSpacing: -0.4, minWidth: 0, overflow: "hidden" }}>swimmeet.studio</span>}
               </button>
               <div style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center" }}>
                 <button onClick={() => setRolePickerOpen(true)}
@@ -10591,6 +10594,7 @@ ${html}</body></html>`);
                   swimStartAtRef.current = lead != null ? Date.now() + lead : eventEpoch(e);
                   setSwimClockStarted(true);
                   setSwimClockRunning(true);
+                  setSwimLiveOpen(false);   // the lanes get the screen while they swim
                   if (swimLiveCode) {
                     swimStartedAtRef.current = Math.round(swimStartAtRef.current + SERVER_CLOCK.offset);
                     rtdb.ref(`swimLive/${swimLiveCode}`).update({
@@ -10677,7 +10681,7 @@ ${html}</body></html>`);
                                   <div key={p.cid} style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
                                     <SwimTeamBadge code={p.code} order={swimTeamLib.map(t => t.code)} size={38} />
                                     <span style={{ flex: 1, minWidth: 0 }}>
-                                      <span style={{ display: "block", fontWeight: 900, fontSize: 16, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.c.name}</span>
+                                      <span style={{ display: "block", fontWeight: 900, fontSize: 16, lineHeight: 1.15 }}>{p.c.name}</span>
                                       <span style={{ display: "block", fontSize: 13, fontWeight: 700, color: PD.sub }}>{ev ? `#${ev.eventLabel || ev.eventNum} ${ev.distance} ${strokeShort(ev.stroke)}` : `Event ${p.c.eventNum}`} · {p.c.seedMs ? formatSwimTime(p.c.seedMs) : "NT"}</span>
                                     </span>
                                     <button onClick={() => swimAnswerAdd(p, true)} aria-label={`Add ${p.c.name}`} style={{ flex: "none", minHeight: 48, borderRadius: 24, border: "none", background: TM.run, color: "#FFFFFF", fontSize: 15, fontWeight: 900, padding: "0 14px", cursor: "pointer", display: "flex", alignItems: "center", gap: 5 }}><PdIcon name="check" size={18} />Add</button>
@@ -12070,7 +12074,7 @@ ${html}</body></html>`);
                                     <button style={{ ...btnStyle(TM.ink, true), minHeight:40, padding:"0 12px", fontSize:14 }} onClick={() => navigator.clipboard?.writeText(location.origin + location.pathname + "?lane=" + swimLiveCode).catch(() => {})}>🔗 Copy lane timer link</button>
                                     <button style={{ ...btnStyle(TM.ink, true), minHeight:40, padding:"0 12px", fontSize:14 }} onClick={() => navigator.clipboard?.writeText(location.origin + location.pathname + "?meet=" + swimLiveCode).catch(() => {})}>🔗 Copy spectator link</button>
                                   </div>
-                                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 8 }} aria-label="Lane timers connected">
+                                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(58px, 1fr))", gap: 4, marginTop: 8 }} aria-label="Lane timers connected">
                                     {Array.from({ length: swimMeet.lanes || 8 }, (_, i) => i + 1).map(n => {
                                       const on = timerOn(n), t = swimTimersLive[n];
                                       return <div key={n} title={on && t && t.name ? t.name : ""} style={{ flex: "1 0 40px", minWidth: 40, textAlign: "center", borderRadius: 6, padding: "6px 2px", overflow: "hidden", fontWeight: 900, fontSize: 15,
@@ -12287,8 +12291,8 @@ ${html}</body></html>`);
                         display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3, fontSize: 13, fontWeight: 900, lineHeight: 1.1, padding: "4px 4px", textAlign: "center" });
                       const seg = (k, icon, label) => (
                         <button key={k} role="tab" aria-selected={swimResultsTab === k} onClick={() => setSwimResultsTab(k)}
-                          style={{ flex: 1, minWidth: 0, minHeight: 46, borderRadius: 9, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 900, whiteSpace: "nowrap", padding: "0 4px",
-                                   display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
+                          style={{ flex: 1, minWidth: 0, minHeight: 50, borderRadius: 9, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 900, whiteSpace: "nowrap", padding: "2px 4px",
+                                   display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1,
                                    background: swimResultsTab === k ? TM.swim : "transparent", color: swimResultsTab === k ? "#FFFFFF" : TM.inkMuted }}>
                           <PdIcon name={icon} size={17} />{label}</button>
                       );
