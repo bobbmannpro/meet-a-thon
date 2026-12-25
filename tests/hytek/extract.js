@@ -1,12 +1,18 @@
 // Pull named top-level declarations out of index.html so the Hy-Tek parsers
 // can run in Node without the React app around them.
 const fs = require("fs");
-const NAMES = ["asList","isRelayEv","swimEvHasSwimmers","swimEntriesForEvent","swimEntriesOwn","swimStartEnd","swimNextUp","formatSwimTime","parseSeedTime","genderLabel","ageGroupLabel","strokeLabel","courseLabel","parseHy3",
- "HY_STROKES","hyAgeLabel","ageRangeOf","evLabel","parseHyv","buildHyv","SWIM_TEMPLATES","templateMeet","csvCells","parseSwimCsv",
- "SDIF_STROKES","SDIF_COURSE","normName","swimAgeOn","ageToday","bestsOf","addSwimsToAthletes","parseSdifResults","SDIF_AGE",
- "sdifLabelRows","hy3LabelRows","HY3_STROKES","hy3Voided","parseHytekHy3","addAthletesToLibrary","sameTeam","newId","isRelayEv","autoSeedHeats","autoSeedEvent",
- "cutHundredth","tiePlace","tiePoints","computeTeamScores","meetSwims","resultEvents",
- "escHtml","meetResultsCl2","SWIM_HOST_FIELDS","swimDetail","swimDisplayName","swimBuildUsaId","swimRosterFromHy3","swimHostDetails","swimFillBlanks","mergeInviteSubmission","SWIM_ROW_KEYS","swimStableJson","swimCleanRow","swimAthleteDetails","swimRowFromAthlete","swimSameSwimmer","swimSamePerson","swimFillNames","resultKey","eventKey","swimReconcileTeam","swimPushAthleteEdits","resultsRowsAll","resultsRowsOf","resultsEventsOf","resultsDate","resultsReportHtml","openResultsReport"];
+const NAMES = [
+ "asList","isRelayEv","swimEvHasSwimmers","swimEntriesForEvent","swimEntriesOwn","swimStartEnd","swimNextUp","formatSwimTime","parseSeedTime","genderLabel",
+ "ageGroupLabel","strokeLabel","courseLabel","parseHy3","HY_STROKES","hyAgeLabel","ageRangeOf","evLabel","parseHyv","buildHyv","SWIM_TEMPLATES","templateMeet",
+ "csvCells","parseSwimCsv","SDIF_STROKES","SDIF_COURSE","normName","swimAgeOn","ageToday","bestsOf","addSwimsToAthletes","parseSdifResults","SDIF_AGE",
+ "sdifLabelRows","hy3LabelRows","HY3_STROKES","hy3Voided","parseHytekHy3","addAthletesToLibrary","sameTeam","newId","autoSeedHeats","autoSeedEvent","cutHundredth",
+ "tiePlace","tiePoints","computeTeamScores","meetSwims","resultEvents","escHtml","evAgeRange","sdifAgeCode","legSlots","getLaneOrder","meetAgeDate","syncEventEntries",
+ "laneSwum","swimEventStarted","swimLinkLanes","swimKeepScratches","swimLiftEntries","swimSeedMeet","swimDropEvent","swimNextEventNum","swimRelayLetter",
+ "applyRosterChanges","combineSwimEvents","splitSwimEvent","swimMeetToSave","officialTime","swimSetWatch","normSavedMeets","legsLine","seededEvents","teamAssignments",
+ "heatSheetHtml","psychSheetHtml","laneSheetsHtml","teamListHtml","evTitle","normLiveSession","swimTeamName","meetResultsCl2","SWIM_HOST_FIELDS","swimDetail",
+ "swimDisplayName","swimBuildUsaId","swimRosterFromHy3","swimHostDetails","swimFillBlanks","mergeInviteSubmission","SWIM_ROW_KEYS","swimStableJson","swimCleanRow",
+ "swimAthleteDetails","swimRowFromAthlete","swimSameSwimmer","swimSamePerson","swimFillNames","resultKey","eventKey","swimReconcileTeam","swimPushAthleteEdits",
+ "resultsRowsAll","resultsRowsOf","resultsEventsOf","resultsDate","resultsReportHtml","openResultsReport"];
 function extract(src, name) {
   const re = new RegExp(`^\\s*(function ${name}\\s*\\(|const ${name}\\s*=)`, "m");
   const m = re.exec(src); if (!m) throw new Error("not found: " + name);
