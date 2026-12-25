@@ -32,6 +32,10 @@ const setLane = (m, n, who, patch) => ({ ...m, events: m.events.map(e => e.event
   const held = A.applyRosterChanges({ ...m, meetEntries: m.meetEntries.map(e => e.id === "e1" ? { ...e, events: e.events.map(x => ({ ...x, seedMs: 20000 })) } : e) }, { eventNum: 1, heatNum: 1 });
   check("the heat on the blocks doesn't move when a seed changes", JSON.stringify(lanesOf(held, 1).map(l => [l.lane, l.name])) === JSON.stringify(lanesOf(m, 1).map(l => [l.lane, l.name])), "moved");
 }
+{
+  const end = (distance, relay, pool = "25y") => A.swimStartEnd({ pool }, { distance, relay, stroke: "Freestyle" });
+  check("start end: a 25 at the far end, a 50 and a 100 relay at the timers' end", end(25) === "far" && end(50) === "near" && end(100, true) === "near" && end("4x25", true) === "near", [end(25), end(50), end(100, true)]);
+}
 // ── a meet from the database: empty legs and missing lists ──
 {
   const m = A.swimSeedMeet(base(), null, null), db = clone(m);

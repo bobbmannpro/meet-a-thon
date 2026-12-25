@@ -1,0 +1,125 @@
+// The flow tests: made-up people run a made-up meet, each on their own phone.
+// Each flow gets { D (driver), A (the app's own file readers), check, shot }.
+const M = require("./madeup.js");
+const person = (uid, name) => ({ uid, isAnonymous: false, email: uid + "@example.com", displayName: name, providerData: [{ providerId: "google.com" }] });
+const HOST = person("hostuid0000000000000000000001", "Holly Host"), COACH = person("coachuid00000000000000000001", "Cody Coach");
+const SITE = "https://swimmeet.studio/";
+const prof = (n, role) => { const [f, l] = n.split(" "); return { firstName: f, lastName: l, displayName: n, role }; };
+const seedDb = (D, more = {}) => { D.db.json = JSON.stringify({ hostAccess: { [HOST.uid]: { via: "promo", at: 1 }, [COACH.uid]: { via: "promo", at: 1 } }, ...more,
+  users: { [HOST.uid]: { profile: prof("Holly Host", "host"), ...((more.users || {})[HOST.uid] || {}) }, [COACH.uid]: { profile: prof("Cody Coach", "host") } } }); };
+const openHost = D => D.open("host", { user: HOST, url: SITE, store: { "tm-role": "host" } });
+const HEAT = { events: 0 };
+
+// Events and both teams' entries from files, seeded and saved, on the race page.
+async function setUpMeet(D, A, p) {
+  await p.press("Import & export");
+  await p.pick("Import events", "events.hyv", A.buildHyv(M.meetForEvents())); await p.see(/3 events from/);
+  await p.pick("Import entries", "SHRK.hy3", M.entriesHy3("SHRK")); await p.see(/Shark Bay: 6 swimmers, 12 entries, 1 relay/);
+  await p.pick("Import entries", "RAYS.hy3", M.entriesHy3("RAYS")); await p.see(/Ray Cove: 4 swimmers, 8 entries, 1 relay/);
+  await p.press("Setup"); await p.press("/Save & start/"); await p.press("Seed heats from all entries"); await p.press("Save meet"); await p.see("✓ Saved");
+  await p.press("/Go to race/");
+}
+async function goLive(D, p) {
+  await p.press("/Go live/"); await p.press("/let lane timers/"); await D.sleep(500);
+  return Object.keys(await p.db("swimLive"))[0];
+}
+async function lanePhone(D, code, lane) {
+  const t = await D.open("lane " + lane, { user: person("timer" + lane, "Timer" + lane + " Tess"), url: SITE + "?lane=" + code });
+  await t.press("Lane " + lane); await t.press("/Join lane " + lane + "/"); await t.see(/Connected to host/); return t;
+}
+const spectator = (D, code) => D.open("spectator", { user: person("spec1", "Sam Spec"), url: SITE + "?meet=" + code });
+const meetOf = async p => { const list = await p.db("users/" + HOST.uid + "/swimMeets"); return list && (list[0] || Object.values(list)[0]); };
+const heatLane = (m, ev, lane) => { const vals = x => x ? Object.values(x) : []; return vals(vals(vals(m.events)[ev - 1].heats)[0].lanes).find(l => l.lane === lane); };
+
+exports.relay = async ({ D, A, check, shot }) => {
+  seedDb(D); const p = await openHost(D); await setUpMeet(D, A, p); await shot(p, "host-heats");
+  await p.press("/Heat 1 . 2 relays/");
+  check("race page: each relay shows its four swimmers in order", /1\. Annie Lane 2\. Bea Pool 3\. Cai Deck 4\. Dee Wave/.test(await p.text()));
+  const code = await goLive(D, p), t4 = await lanePhone(D, code, 4), t5 = await lanePhone(D, code, 5), sp = await spectator(D, code);
+  await sp.see(/Annie Lane, Bea Pool, Cai Deck, Dee Wave/);
+  await t4.press("/I.M READY/"); await p.see(/1 ready/); check("a timer's Ready reaches the host", true); await shot(t4, "lane-ready");
+  await p.press("▶ START"); await t4.see(/Race in progress/); await sp.see(/:0\d\.\d\d/); await shot(t4, "lane-racing"); await shot(p, "host-racing"); await D.sleep(2200);
+  await t4.press("STOP"); await t4.see(/FINISH RECORDED/); await p.see(/Waiting for 1 lane/);
+  await t4.press("/Tapped by mistake/"); await p.see(/Waiting for 2 lanes/); check("undo on the lane phone reaches the host", true);
+  await t4.press("/Put.*back/"); await p.see(/Waiting for 1 lane/); check("the time can be put back", true); await shot(t4, "lane-finished");
+  await t5.press("STOP"); await p.see(/stopped/); await sp.see(/:0\d\.\d\d.*RAYS A.*:0\d\.\d\d/); await shot(sp, "spectator-relay"); await shot(p, "host-finished");
+  await p.press("DQ", { nth: 1 }); await sp.see(/RAYS A.*DQ/); check("a DQ shows for spectators", true);
+  await p.press("DQ", { nth: 1 }); await D.sleep(300);
+  await p.press("/^Wait|✋ Wait/"); await p.press("Results"); await D.sleep(300); await shot(p, "host-results");
+  await D.sleep(1700); let m = await meetOf(p); const a = heatLane(m, 2, 4), b = heatLane(m, 2, 5);
+  check("both relay times are kept in the saved meet", a && a.finalMs > 2000 && b && b.finalMs >= a.finalMs && a.legs, JSON.stringify([a && a.finalMs, b && b.finalMs]));
+  await p.press("Import & export", {}).catch(async () => { await p.press("Meets"); await p.press("Import & export"); });
+  await p.press("Team Manager (.cl2)"); await D.sleep(400);
+  const cl2 = await p.saved(); check("the results file for Team Manager is made", !!cl2, "no file");
+  if (cl2) { const e0 = cl2.split(/\r?\n/).filter(l => l.startsWith("E0")), f0 = cl2.split(/\r?\n/).filter(l => l.startsWith("F0"));
+    check("it holds both relays and all eight swimmers, with legal names", e0.length === 2 && f0.length === 8 && /Lane, Annabel/.test(cl2) && /03032015/.test(cl2), e0.length + " relays, " + f0.length + " swimmers");
+    check("the relay's time in the file is the time on the lane phone", e0.some(l => l.includes(A.formatSwimTime(a.finalMs).replace(/^:/, ""))), A.formatSwimTime(a.finalMs)); }
+  for (const x of [p, t4, t5, sp]) check(x.name + ": no database write was turned away", !(await x.denied()).length, (await x.denied()).join());
+};
+
+exports.race = async ({ D, A, check, shot }) => {
+  seedDb(D); let p = await openHost(D); await setUpMeet(D, A, p);
+  await p.press("/Heat 1 . 3 swimmers/"); const code = await goLive(D, p), t4 = await lanePhone(D, code, 4), sp = await spectator(D, code);
+  const swimmer = (await t4.text()).match(/Heat 1([A-Z][a-z]+ [A-Z][a-z]+)/);
+  await p.press("▶ START"); await t4.see(/Race in progress/); await D.sleep(2300); await t4.press("STOP"); await p.see(/Waiting for 2 lanes/);
+  // The host's page reloads in the middle of the heat.
+  p = await p.reload(); await p.see(/Made-Up Meet/); await shot(p, "host-home-live");
+  await p.press("Load"); await D.sleep(900); let txt = await p.text();
+  if (!/Waiting for 2 lanes/.test(txt)) { await p.press("Race").catch(() => {}); await D.sleep(400); txt = await p.text(); }
+  check("after a reload the heat is still running, with the finish that was in", /Waiting for 2 lanes/.test(txt), txt.slice(0, 500));
+  await p.press("FINISH", { nth: 0 }); await D.sleep(150); await p.press("FINISH", { nth: 0 }); await p.see(/stopped/);
+  // Fix a time by hand.
+  await p.press("/fix/", { nth: 0 }); await shot(p, "host-fix-time"); await p.type("/time/i", "31.55"); await p.press("/Save|Set|Done/"); await D.sleep(500);
+  await p.see(/31\.55/); await sp.see(/31\.55/); check("a corrected time reaches the host's lanes and the spectators", true);
+  await p.press("/Wait/").catch(() => {}); await p.press("/Next heat/"); await t4.see(/Heat 2/); check("the lane phone follows to the next heat by itself", /READY/.test(await t4.text()));
+  // Scratch someone in the next heat from the meet-day panel, then race it.
+  await D.sleep(300); await p.press("SCR", { nth: 0 }); await D.sleep(900); await shot(p, "host-scratched");
+  const s = await meetOf(p); check("the corrected time is saved with the meet", JSON.stringify(s.events).includes("31550"), "not saved");
+  const lib = await p.db("users/" + HOST.uid + "/swimAthletes"); check("nobody lost a database write", !(await p.denied()).length && !(await t4.denied()).length, (await p.denied()).concat(await t4.denied()).join());
+};
+
+exports.coach = async ({ D, A, check, shot }) => {
+  const roster = [["Ella", "Reef", "2015-07-07"], ["Emma", "Reef", "2015-07-07"], ["Cai", "Deck", "2015-05-05"], ["Sam", "Lee", "2015-01-02"], ["Sam", "Lee", "2014-08-09"]].map(([f, l, dob]) => ({ name: f + " " + l, firstName: f, lastName: l, gender: "Girls", dob }));
+  seedDb(D, { swimTeams: { SHRK: { code: "SHRK", abbr: "SHRK", name: "Shark Bay", color: "#0E8A7A", ownerUid: COACH.uid, at: 1 } }, swimCoaches: { [COACH.uid]: { teamCode: "SHRK", roster } },
+    users: { [HOST.uid]: { swimTeams: [{ code: "SHRK", name: "Shark Bay", globalCode: "SHRK", color: "#0E8A7A" }] } } });
+  const p = await openHost(D), c = await D.open("coach", { user: COACH, url: SITE, store: { "tm-role": "host" } });
+  await p.press("Import & export"); await p.pick("Import events", "events.hyv", A.buildHyv(M.meetForEvents())); await p.see(/3 events from/);
+  await p.press("Setup"); await p.press("/Save & start/"); await p.press("Save meet"); await p.press("Meets"); await p.press("Invite email"); await D.sleep(300); await shot(p, "host-invites");
+  const due = new Date(Date.now() + 3 * 86400000).toLocaleDateString("en-CA");
+  await p.type("/date|due/i", due).catch(async e => { throw new Error(e.message + "\nfields " + (await p.fields()).join(" | ")); });
+  await p.press("/^Invite 1 team/"); await p.see(/in the app now/); check("a team saved by its code gets the invite in the app", true);
+  await c.press("My team"); await c.see(/Made-Up Meet/); await shot(c, "coach-home"); await c.press("/Accept|Coming/").catch(() => {}); await D.sleep(300); await c.press("/Enter swimmers|entries|Entries/"); await c.see(/TAP THE EVENTS/i); await shot(c, "coach-entries");
+  check("both swimmers called Sam Lee are on the coach's list", ((await c.text()).match(/Sam Lee/g) || []).length >= 2);
+  return { p, c, D };
+};
+
+const T = (date, ms, st = "Freestyle", place = 1) => ({ date, meetName: "Winter Dual", distance: 50, stroke: st, course: "25y", timeMs: ms, place, eventLabel: "1" });
+const sw = (id, first, last, more) => ({ id, name: first + " " + last, firstName: first, lastName: last, team: "SHRK", gender: "Girls", dob: null, results: [], personalBests: {}, timeHistory: [], ...more });
+exports.twice = async ({ D, check, shot }) => {
+  const list = [sw("s1", "Bea", "Pool", { dob: "2015-04-04", usaId: "040415BEA*POOL", results: [T("2026-11-07", 35100), T("2026-12-05", 34420)] }), sw("s2", "Beatrix", "Pool", { dob: "2015-04-04", legalFirst: "Beatrix", results: [T("2026-10-03", 36010), T("2026-11-07", 41200, "Backstroke", 2)] }),
+    sw("s3", "Dee", "Wave", { dob: "2015-06-06", results: [T("2026-11-07", 36500)] }), sw("s4", "Dee", "Wave", { dob: null, gender: "", results: [T("2026-12-05", 35990)] }),
+    sw("s5", "Ella", "Reef", { dob: "2015-07-07" }), sw("s6", "Emma", "Reef", { dob: "2015-07-07" }), sw("s7", "Cai", "Deck", { dob: "2015-05-05" })];
+  seedDb(D, { users: { [HOST.uid]: { swimTeams: [{ code: "SHRK", name: "Shark Bay" }], swimAthletes: list } } });
+  let p = await openHost(D); await p.press("Swim teams"); await p.see(/2 twice/); await shot(p, "teams-list");
+  await p.press("Shark Bay"); await p.see(/Same swimmer twice/); await p.see(/2 pairs to look at/); await shot(p, "team-page");
+  await p.press("/^Same swimmer twice/"); await p.see(/AS ONE SWIMMER/); await shot(p, "same-swimmer-1");
+  check("the first pair is Bea and Beatrix; the twins Ella and Emma are never offered", /Bea Pool/.test(await p.text()) && !/Reef/.test(await p.text()));
+  check("nothing has changed just by looking", (await p.db("users/" + HOST.uid + "/swimAthletes")).s === undefined && Object.keys(await p.db("users/" + HOST.uid + "/swimAthletes")).length === 7);
+  await p.press("Same swimmer"); await p.see(/Bea Pool is one swimmer now/); await shot(p, "same-swimmer-undo"); await D.sleep(150);
+  let lib = Object.values(await p.db("users/" + HOST.uid + "/swimAthletes")); check("one Bea with all four swims", lib.length === 6 && Object.keys(lib.find(x => x.id === "s1").results).length === 4, lib.length);
+  await p.press("Undo"); await D.sleep(200); lib = Object.values(await p.db("users/" + HOST.uid + "/swimAthletes")); check("Undo brings Beatrix back", lib.length === 7 && lib.some(x => x.id === "s2"), lib.length);
+  await p.press("Same swimmer"); await p.see(/one swimmer now/); await p.see(/Dee Wave/); await p.press("Two swimmers"); await p.see(/No one is in here twice/); await shot(p, "same-swimmer-done");
+  p = await p.reload(); await p.press("Swim teams"); await p.press("Shark Bay"); await p.see(/6 swimmers/); check("the answers hold after closing the app", !/Same swimmer twice/.test(await p.text()));
+  await p.press("/Bea Pool/"); await p.see(/Two profiles were put together here/); await shot(p, "swimmer-page"); check("the swimmer's page has every swim and an Undo", /36\.01/.test(await p.text()) && /34\.42/.test(await p.text()));
+  // By hand, for two the app didn't spot.
+  await p.press("In here twice?"); await p.press("/Cai Deck/"); await p.see(/AS ONE SWIMMER/); check("any two can be put side by side by hand", /Cai Deck/.test(await p.text()) && /Bea Pool/.test(await p.text())); await shot(p, "same-swimmer-by-hand");
+};
+
+exports.devices = async ({ D, check }) => {
+  seedDb(D, { users: { [HOST.uid]: { swimTeams: [{ code: "SHRK", name: "Shark Bay" }], swimAthletes: [sw("s1", "Bea", "Pool"), sw("s2", "Cai", "Deck")] } } });
+  const a = await openHost(D), b = await D.open("host laptop", { user: HOST, url: SITE, store: { "tm-role": "host" } });
+  await a.press("Swim teams"); await a.press("Shark Bay"); await b.press("Swim teams"); await b.press("Shark Bay"); await b.see(/2 swimmers/);
+  await a.press("Add swimmer"); await a.type("Swimmer name", "Ivy Lake"); await a.press("Add swimmer"); await b.see(/Ivy Lake/); check("a swimmer added on the phone shows on the laptop", true);
+  await b.press("/Cai Deck/"); await b.press("/Delete swimmer/"); await D.sleep(200); await a.press("Done"); await a.press("Add swimmer"); await a.type("Swimmer name", "Zoe Hart"); await a.press("Add swimmer"); await D.sleep(300);
+  const names = Object.values(await a.db("users/" + HOST.uid + "/swimAthletes")).map(x => x.name).sort().join(); check("a delete on the laptop stays deleted when the phone saves next", names === "Bea Pool,Ivy Lake,Zoe Hart", names);
+};

@@ -1701,12 +1701,14 @@
       function isRelayEv(ev) { return !!(ev.relay || /relay/i.test(ev.stroke || "")); }
       // Which end an in-pool start is at: an odd number of lengths (a 25 in a
       // 25 pool) starts at the far end, an even number (a 50) at the timers' end.
-      // Relays go by the lead-off leg. null when the distance can't be read.
+      // The timers stand where the race finishes, so a relay goes by its whole
+      // distance: a 100 relay in a 25 pool is 4 lengths and starts where it ends.
+      // null when the distance can't be read.
       function swimStartEnd(meet, ev) {
         const pool = parseInt((meet && meet.pool) || "25", 10) || 25;
         let d = parseInt(ev && ev.distance, 10);
         if (!d) return null;
-        if (isRelayEv(ev)) { const m = String(ev.distance).match(/(\d+)\s*x\s*(\d+)/i); d = m ? +m[2] : d / 4; }
+        if (isRelayEv(ev)) { const m = String(ev.distance).match(/(\d+)\s*x\s*(\d+)/i); if (m) d = +m[1] * +m[2]; }
         const lengths = Math.round(d / pool);
         if (!lengths) return null;
         return lengths % 2 ? "far" : "near";
@@ -6591,7 +6593,8 @@ ${html}</body></html>`);
         const cur = allTeams.some(t => t.code === myTeam) ? myTeam : (allTeams[0] || {}).code || "";
         const hasMeet = meet.events.length > 0;
         const seeded = meet.events.some(ev => ev.heats.some(h => h.lanes.some(l => l.name)));
-        const nResults = hasMeet ? meetSwims(meet).length : 0;
+        const nRelays = hasMeet ? resultEvents(meet.events).filter(isRelayEv).reduce((n, ev) => n + ev.heats.flatMap(h => h.lanes).filter(l => l.name && !l.scratch && (l.finalMs != null || l.dq)).length, 0) : 0;
+        const nResults = hasMeet ? meetSwims(meet).length : 0, nFile = nResults + nRelays;   // the Team Manager file has the relays too
         const accept = { athletes: ".zip,.hy3,.cl2,.json,.csv", events: ".zip,.hyv,.json", entries: ".zip,.hy3,.json", program: ".json", results: ".zip,.hy3,.cl2,.json" };
         async function pick(section, files) {
           setBusy(section); setMsg(null);
@@ -6744,7 +6747,7 @@ ${html}</body></html>`);
               null, "results",
               <>
                 <button onClick={() => exp("results", "json")} disabled={!nResults} style={{ ...btnE, opacity: nResults ? 1 : 0.5 }}>{ex("Export results")}</button>
-                <button onClick={() => exp("results", "cl2")} disabled={!nResults} style={{ ...btnE, opacity: nResults ? 1 : 0.5 }}>{ex("Team Manager (.cl2)")}</button>
+                <button onClick={() => exp("results", "cl2")} disabled={!nFile} style={{ ...btnE, opacity: nFile ? 1 : 0.5 }}>{ex("Team Manager (.cl2)")}</button>
               </>)}
 
             <div ref={labelRef}><OtherMeetLabelsCard myTeam={cur} onAddTimes={files => pick("results", files)} incoming={labelFiles} /></div>
@@ -7120,7 +7123,7 @@ ${html}</body></html>`);
               <label style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 14, fontWeight: 700 }}>Shows live (min before)
                 <input type="number" min={0} value={lead == null ? 30 : lead} onChange={e => onChange({ lead: Math.max(0, +e.target.value || 0) })} style={{ ...st, width: 90 }} /></label>
             </div>
-            <div style={{ ...TM_CAPTION, marginTop: 4 }}>{w.startsAt ? `Starts ${eventWhenLabel(w.startsAt)} — shows as live in the live meets list from ${new Date(w.liveAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.` : "Set the date and start time so people can find it in the live meets."}</div>
+            <div style={{ ...TM_CAPTION, marginTop: 4 }}>{w.startsAt && !time && showTime ? `${eventWhenLabel(w.startsAt, false)}. Add a start time so it shows as live just before.` : w.startsAt ? `Starts ${eventWhenLabel(w.startsAt)} — shows as live in the live meets list from ${new Date(w.liveAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.` : "Set the date and start time so people can find it in the live meets."}</div>
           </div>
         );
       }
@@ -7942,8 +7945,9 @@ ${html}</body></html>`);
           const fn = sn => setSwimTimersLive(sn.val() || {});
           tRef.on("value", fn);
           // ✋ I'M READY taps from the lane phones, tagged with the heat they were for.
-          const rRef = rtdb.ref(`${base}/ready`);
-          const rfn = sn => setSwimReadyLive(sn.val() || {});
+          // They sit under clock/ (ready3 = lane 3), where the database lets a timer's phone write.
+          const rRef = rtdb.ref(`${base}/clock`);
+          const rfn = sn => { const v = sn.val() || {}, r = {}; Object.keys(v).forEach(k => { const m = /^ready(\d+)$/.exec(k); if (m) r[m[1]] = v[k]; }); setSwimReadyLive(o => swimStableJson(o) === swimStableJson(r) ? o : r); };
           rRef.on("value", rfn);
           return () => { clearInterval(id); tRef.off("value", fn); rRef.off("value", rfn); setSwimReadyLive({}); hostRef.remove().catch(() => {}); };
         }, [swimLiveCode]);
@@ -9628,15 +9632,24 @@ ${html}</body></html>`);
         const swimAutosaveRef = useRef(null);
         useEffect(() => {
           if (!swimMeet || !swimMeet._id) return;
-          const existing = (swimSavedMeets || []).find(m => m.id === swimMeet._id);
-          if (!existing) return;
           clearTimeout(swimAutosaveRef.current);
-          swimAutosaveRef.current = setTimeout(() => {
-            const entry = { ...existing, meetName: swimMeet.meetName || existing.meetName, ...swimMeetToSave(swimMeet), meetUid: swimMeet.meetUid || existing.meetUid || null };
-            if (JSON.stringify(entry) !== JSON.stringify(existing)) persistSwimMeets(swimSavedMeets.map(m => m.id === entry.id ? { ...entry, updatedAt: Date.now() } : m));
-          }, 1500);
+          swimAutosaveRef.current = setTimeout(() => swimAutosaveNow.current(), 1500);
           return () => clearTimeout(swimAutosaveRef.current);
         }, [swimMeet]);
+        // The list as it is now, not as it was when the timer started: going live in between must stick.
+        const swimAutosaveNow = useRef(null);
+        swimAutosaveNow.current = () => {
+          const list = swimListsRef.current.swimMeets || [], existing = swimMeet && swimMeet._id && list.find(m => m.id === swimMeet._id);
+          if (!existing) return;
+          const entry = { ...existing, meetName: swimMeet.meetName || existing.meetName, ...swimMeetToSave(swimMeet), meetUid: swimMeet.meetUid || existing.meetUid || null };
+          if (swimDbJson(entry) !== swimDbJson(existing)) persistSwimMeets(list.map(m => m.id === entry.id ? { ...entry, updatedAt: Date.now() } : m));
+        };
+        // Leaving the page (closing it, or the phone switching apps) saves right away.
+        useEffect(() => {
+          const now = () => { if (swimAutosaveNow.current) swimAutosaveNow.current(); }, hid = () => { if (document.visibilityState === "hidden") now(); };
+          window.addEventListener("pagehide", now); document.addEventListener("visibilitychange", hid);
+          return () => { window.removeEventListener("pagehide", now); document.removeEventListener("visibilitychange", hid); };
+        }, []);
         // A Timeathon meet file: events from the host, a team's entries
         // from a coach, or the seeded program. Returns a message to show.
         async function importMeetJson(file) {
@@ -10850,7 +10863,7 @@ ${html}</body></html>`);
                     meetEntries: had ? [] : (m.meetEntries || []), relays: had ? [] : (m.relays || []) }));
                   setSwimExpandedEvents({});
                   const relays = hv.events.filter(ev => ev.relay).length;
-                  setSwimImportMsg({ ok: true, text: `${verb} ${hv.events.length} events from “${source}”${relays ? ` (${relays} relays)` : ""}. Tap an event to edit or delete it. Next: add swimmers, then 🌱 Seed.` });
+                  setSwimImportMsg({ ok: true, text: `${verb} ${hv.events.length} events from “${source}”${relays ? ` (${relays} relay${relays === 1 ? "" : "s"})` : ""}. Tap an event to edit or delete it. Next: add swimmers, then 🌱 Seed.` });
                   return true;
                 }
                 function deleteMeetEvent(ev) {
@@ -11646,7 +11659,7 @@ ${html}</body></html>`);
                                       <span style={{ flex: 1, minWidth: 0, padding: "6px 0" }}>
                                         <span style={{ display: "block", fontSize: 15, fontWeight: 900, color: TM.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{ev.gender} {ev.ageGroup} · {ev.distance} {strokeKey(ev.stroke) === "Relay" ? ev.stroke : strokeKey(ev.stroke)}</span>
                                         <span style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 3, fontSize: 12, fontWeight: 700, color: PD.sub, whiteSpace: "nowrap" }}>
-                                          <StrokeChip stroke={ev.stroke} />{nSw} swimmer{nSw === 1 ? "" : "s"}{ev.entries && ev.entries.length > 0 && !ev.heats.some(h => h.lanes.some(l => l.name)) ? " · not seeded" : ""}
+                                          <StrokeChip stroke={ev.stroke} />{nSw} {isRelayEv(ev) ? "relay" : "swimmer"}{nSw === 1 ? "" : "s"}{ev.entries && ev.entries.length > 0 && !ev.heats.some(h => h.lanes.some(l => l.name)) ? " · not seeded" : ""}
                                         </span>
                                       </span>
                                       <span style={{ flex: "none", width: 54, alignSelf: "stretch", borderLeft: `2px solid ${TM.line}`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 800, color: PD.sub }}>
@@ -12348,7 +12361,7 @@ ${html}</body></html>`);
                                     <div aria-hidden="true" style={{ width: 8, background: strokeBg(selEv.stroke), flex: "none" }} />
                                     <div style={{ flex: 1, minWidth: 0, padding: "8px 10px" }}>
                                       <div style={{ fontSize: 17, fontWeight: 900 }}>Event {evLabel(selEv)} · {selEv.gender} {selEv.ageGroup} {selEv.distance} {selEv.stroke}</div>
-                                      <div style={{ fontSize: 13, fontWeight: 700, color: PD.sub, marginTop: 2 }}>{selEv.heats.length} heat{selEv.heats.length === 1 ? "" : "s"} · {nSw} swimmer{nSw === 1 ? "" : "s"} · {finishers.length} with times</div>
+                                      <div style={{ fontSize: 13, fontWeight: 700, color: PD.sub, marginTop: 2 }}>{selEv.heats.length} heat{selEv.heats.length === 1 ? "" : "s"} · {nSw} {isRelayEv(selEv) ? "relay" : "swimmer"}{nSw === 1 ? "" : "s"} · {finishers.length} with times</div>
                                     </div>
                                     <div style={{ alignSelf: "center", marginRight: 10 }}><StrokeChip stroke={selEv.stroke} size={13} /></div>
                                   </div>
@@ -12873,9 +12886,10 @@ ${html}</body></html>`);
                           same spot when the race starts, so nothing moves under the timer's thumb. */}
                       {(() => {
                         if (!(status === "waiting" && mySwimmer && mySwimmer.name && !mySwimmer.scratch && !swimLaneFinished)) return null;
-                        const r = swimLaneSession.ready && swimLaneSession.ready[swimLaneNum];
+                        const r = swimLaneSession.clock && swimLaneSession.clock["ready" + swimLaneNum];
                         const isReady = !!(r && String(r.ev) === String(swimLaneSession.activeEvent) && String(r.ht) === String(swimLaneSession.activeHeat));
-                        const ref = rtdb.ref(`swimLive/${swimLaneCode}/ready/${swimLaneNum}`);
+                        // Under clock/, where the database lets a timer's phone write.
+                        const ref = rtdb.ref(`swimLive/${swimLaneCode}/clock/ready${swimLaneNum}`);
                         return (
                           <button aria-pressed={isReady}
                             onClick={() => (isReady ? ref.remove() : ref.set({ ev: swimLaneSession.activeEvent ?? null, ht: swimLaneSession.activeHeat ?? null, at: firebase.database.ServerValue.TIMESTAMP })).catch(console.error)}
