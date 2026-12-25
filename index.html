@@ -2817,6 +2817,77 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         r.name = swimDisplayName(r) || a.name || "";
         return swimCleanRow(r);
       }
+      // Which row of a list is this swimmer? The same USA ID, or the same name with
+      // nothing that disagrees (birthday, girl/boy, USA ID). Two swimmers can share a
+      // name, so the row that also has the same birthday comes first. -1 when there's none.
+      // skip: rows already taken.
+      function swimNameKey(p) { const n = String((p && p.name) || "").trim().replace(/\s+/g, " "); return normName(n) || n.toLowerCase(); }
+      function swimRowOf(list, x, skip) {
+        const idOf = p => String((p && p.usaId) || "").toUpperCase().trim(), nm = swimNameKey(x), id = idOf(x);
+        let best = -1, score = 0;
+        (list || []).forEach((r, i) => {
+          if (!r || (skip && skip.has(i))) return;
+          const sameId = id && idOf(r) === id, sameDob = !!(r.dob && x.dob && r.dob === x.dob);
+          if (!sameId) {
+            if (!nm || swimNameKey(r) !== nm || (r.dob && x.dob && !sameDob) || (r.gender && x.gender && r.gender !== x.gender)) return;
+            if (id && idOf(r) && !sameDob) return;
+          }
+          const s = 1 + (sameId ? 8 : 0) + (sameDob ? 4 : 0) + (r.gender && r.gender === x.gender ? 2 : 0);
+          if (s > score) { score = s; best = i; }
+        });
+        return best;
+      }
+      // Two lists of the same team's swimmers: list B's row for each row of A (-1 for none).
+      // A name that is only once in what's left of both lists is the same swimmer too, even
+      // when one side has the birthday wrong.
+      function swimPairRows(a, b) {
+        const used = new Set(), out = (a || []).map(x => { const i = swimRowOf(b, x, used); if (i >= 0) used.add(i); return i; });
+        const count = (list, free) => { const m = {}; list.forEach((x, i) => { if (free(i)) { const k = swimNameKey(x); m[k] = (m[k] || 0) + 1; } }); return m; };
+        const na = count(a || [], i => out[i] < 0), nb = count(b || [], i => !used.has(i));
+        return out.map((i, k) => { if (i >= 0) return i; const n = swimNameKey(a[k]); if (!n || na[n] !== 1 || nb[n] !== 1) return -1;
+          return b.findIndex((x, j) => !used.has(j) && swimNameKey(x) === n); });
+      }
+      // A value as the database keeps it (no nulls, no empty lists), to compare two copies.
+      function swimDbJson(v) {
+        const clean = x => {
+          if (x == null) return undefined;
+          if (Array.isArray(x)) { const a = x.map(clean); return a.some(y => y !== undefined) ? a.map(y => y === undefined ? null : y) : undefined; }
+          if (typeof x === "object") { const o = {}; Object.keys(x).forEach(k => { const y = clean(x[k]); if (y !== undefined) o[k] = y; }); return Object.keys(o).length ? o : undefined; }
+          return x; };
+        return swimStableJson(clean(v));
+      }
+      // ── The account's copy (users/{uid}/…) and this device's copy ──
+      // Each list is kept on the device too, with a note of what the account has
+      // confirmed ("swim-sync"), so a save made with no signal isn't lost when the
+      // page opens again, and something deleted on another device stays deleted.
+      const SWIM_SYNC = { swimMeets: "swim-saved-meets", swimTeams: "swim-teams", swimAthletes: "swim-athletes" };
+      function swimSyncNotes() { try { return JSON.parse(localStorage.getItem("swim-sync") || "{}") || {}; } catch (_) { return {}; } }
+      function swimSyncNote(kind, fn) { try { const all = swimSyncNotes(); all[kind] = fn(all[kind] || {}); localStorage.setItem("swim-sync", JSON.stringify(all)); } catch (_) {} }
+      const swimSyncId = kind => kind === "swimTeams" ? x => x.code : x => x.id;
+      function swimCloudSave(kind, list, uid) {
+        try { localStorage.setItem(SWIM_SYNC[kind], JSON.stringify(list)); } catch (_) {}
+        const at = Date.now() + Math.random();
+        swimSyncNote(kind, n => ({ ...n, dirty: at }));
+        if (!uid) return;
+        try {
+          rtdb.ref("users/" + uid + "/" + kind).set(JSON.parse(JSON.stringify(list)))
+            .then(() => swimSyncNote(kind, n => n.dirty === at ? { dirty: 0, ids: list.map(swimSyncId(kind)) } : n)).catch(console.error);
+        } catch (e) { console.error(e); }
+      }
+      const swimSwimKey = r => [r.date || "", r.distance || r.key || "", r.stroke || "", r.course || "", r.timeMs != null ? r.timeMs : r.ms || "", r.dq ? 1 : 0, r.meetUid || r.meetName || ""].join("|");
+      function swimUnionSwims(a, b) { const seen = new Set(); return [...asList(a), ...asList(b)].filter(r => { if (!r) return false; const k = swimSwimKey(r); if (seen.has(k)) return false; seen.add(k); return true; }); }
+      function swimBetterTimes(a, b) { const out = { ...(a || {}) }; Object.entries(b || {}).forEach(([k, pb]) => { if (pb && pb.ms && (!out[k] || !out[k].ms || pb.ms < out[k].ms)) out[k] = pb; }); return out; }
+      // Opening the account: remote is the account's list, local this device's, note what this device knows.
+      function swimPullMerge(kind, remote, local, note) {
+        const n = note || {}, id = swimSyncId(kind), rem = (remote || []).filter(Boolean), loc = (local || []).filter(Boolean);
+        if (!n.dirty) return rem;
+        const known = new Set(n.ids || []), here = new Map(loc.map(x => [id(x), x])), there = new Set(rem.map(id));
+        const out = rem.filter(r => here.has(id(r)) || !known.has(id(r))).map(r => { const l = here.get(id(r)); if (!l) return r;
+          if (kind === "swimMeets") return (l.updatedAt || 0) > (r.updatedAt || 0) ? l : r;
+          if (kind === "swimAthletes") return { ...r, ...l, results: swimUnionSwims(l.results, r.results), timeHistory: swimUnionSwims(l.timeHistory, r.timeHistory), personalBests: swimBetterTimes(l.personalBests, r.personalBests) };
+          return l; });
+        return [...loc.filter(l => !there.has(id(l)) && !known.has(id(l))), ...out];
+      }
       function swimSameSwimmer(a, r) {
         if (a.usaId && r.usaId && String(a.usaId).toUpperCase() === String(r.usaId).toUpperCase()) return true;
         const an = normName(a.name), al = normName(`${a.legalFirst || a.firstName || ""} ${a.lastName || ""}`);
@@ -2834,7 +2905,10 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         asList(roster).forEach(r0 => {
           let r = { ...r0 };
           let i = r.aid ? ath.findIndex(a => a.id === r.aid && mine(a) && !used.has(a.id)) : -1;
-          if (i < 0) i = ath.findIndex(a => mine(a) && !used.has(a.id) && swimSameSwimmer(a, r));
+          if (i < 0) { const free = ath.map((a, k) => mine(a) && !used.has(a.id) && swimSameSwimmer(a, r) ? k : -1).filter(k => k >= 0);
+            i = free.length ? (free.find(k => r.dob && ath[k].dob === r.dob) ?? free[0]) : -1;
+            // The roster's link wins, so two devices never keep giving each other new ones.
+            if (i >= 0 && r.aid && !ath.some(a => a.id === r.aid)) ath[i] = { ...ath[i], id: r.aid }; }
           if (i >= 0) {
             const a = ath[i];
             if (join) r = swimFillBlanks(r, swimRowFromAthlete(a));
@@ -2842,13 +2916,13 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
             ath[i] = { ...a, ...swimAthleteDetails(r), inRoster: true, leftRoster: false };
             used.add(a.id);
           } else {
-            const a = { id: newId("swa"), team: code, ...swimAthleteDetails(r), age: null, results: [], personalBests: {}, timeHistory: [], inRoster: true, leftRoster: false };
+            const a = { id: r.aid && !ath.some(x => x.id === r.aid) ? r.aid : newId("swa"), team: code, ...swimAthleteDetails(r), age: null, results: [], personalBests: {}, timeHistory: [], inRoster: true, leftRoster: false };
             r.aid = a.id; ath.push(a); used.add(a.id);
           }
           r.name = swimDisplayName(r) || r.name || "";
           rows.push(swimCleanRow(r));
         });
-        ath = ath.filter(a => !(mine(a) && !used.has(a.id) && !join && a.inRoster && !a.leftRoster && !(a.results || []).length))
+        ath = ath.filter(a => !(mine(a) && !used.has(a.id) && !join && a.inRoster && !a.leftRoster && !asList(a.results).length && !asList(a.timeHistory).length && !Object.keys(a.personalBests || {}).length))
           .map(a => {
             if (!mine(a) || used.has(a.id)) return a;
             if (!join && a.inRoster && !a.leftRoster) return { ...a, leftRoster: true };
@@ -2864,12 +2938,14 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         const before = new Map(prev.filter(mine).map(a => [a.id, a])), now = new Map(next.filter(mine).map(a => [a.id, a]));
         let rows = asList(roster).slice(), changed = false;
         now.forEach((a, id) => {
-          if (before.get(id) === a) return;
-          const i = rows.findIndex(r => r.aid === id);
-          const row = swimRowFromAthlete(a);
-          if (i >= 0) rows[i] = swimCleanRow({ ...rows[i], ...row });
-          else rows.push(row);
-          changed = true;
+          const was = before.get(id);
+          if (was === a) return;
+          const i = rows.findIndex(r => r.aid === id), row = swimRowFromAthlete(a), old = was ? swimRowFromAthlete(was) : {};
+          if (was && swimStableJson(old) === swimStableJson(row)) return;      // only their times changed
+          if (i < 0) { if (a.leftRoster) return; rows.push(row); changed = true; return; }
+          const next = { ...rows[i], ...row };
+          Object.keys(old).forEach(k => { if (!(k in row)) delete next[k]; });   // a field emptied here empties there
+          rows[i] = swimCleanRow(next); changed = true;
         });
         before.forEach((a, id) => { if (!now.has(id)) { const n = rows.length; rows = rows.filter(r => r.aid !== id); if (rows.length !== n) changed = true; } });
         return changed ? rows.sort((x, y) => String(x.name || "").localeCompare(String(y.name || ""))) : null;
@@ -3382,27 +3458,39 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
       }
       // A coach's submission replaces that team's entries in the meet; swimmers keep
       // their entry id (and so their lane) when their name matches.
+      // An add the host took on meet day stays, and so does a swimmer the host typed in
+      // or one who is only on a relay.
       function mergeInviteSubmission(meet, team, sub) {
-        const all = meet.meetEntries || [];
-        const old = all.filter(e => e.team === team.code);
-        const evNums = new Set((meet.events || []).map(ev => String(ev.eventNum)));
-        const add = asList(sub && sub.swimmers).filter(s => s && s.name && asList(s.events).length).map(s => {
-          const nm = String(s.name).trim().replace(/\s+/g, " ");
-          const prev = old.find(e => (e.name || "").toLowerCase() === nm.toLowerCase());
-          const parts = nm.split(" ");
-          const evs = asList(s.events).filter(x => x && evNums.has(String(x.eventNum)))
-            .map(x => { const ev = meet.events.find(e => String(e.eventNum) === String(x.eventNum)); const ms = x.seedMs || null;
-              return { eventNum: ev.eventNum, seedMs: ms, seedTime: ms ? formatSwimTime(ms) : "NT" }; });
+        const all = meet.meetEntries || [], old = all.filter(e => e.team === team.code);
+        const evBy = new Map((meet.events || []).map(ev => [String(ev.eventNum), ev]));
+        const subs = asList(sub && sub.swimmers).filter(s => s && s.name && asList(s.events).some(x => x && evBy.has(String(x.eventNum))));
+        const names = subs.map(s => ({ ...s, name: String(s.name).trim().replace(/\s+/g, " ") })), pair = swimPairRows(names, old), used = new Set(pair.filter(i => i >= 0));
+        const add = names.map((s, n) => {
+          const prev = pair[n] >= 0 ? old[pair[n]] : null, parts = s.name.split(" ");
+          const evs = asList(s.events).filter(x => x && evBy.has(String(x.eventNum)))
+            .map(x => { const ms = x.seedMs || null; return { eventNum: evBy.get(String(x.eventNum)).eventNum, seedMs: ms, seedTime: ms ? formatSwimTime(ms) : "NT" }; });
+          const late = prev ? asList(prev.events).filter(x => x && x.late && !evs.some(y => String(y.eventNum) === String(x.eventNum))) : [];
           // Swimmer details from the coach's roster (legal name, USA ID, school year) ride along for the meet files.
           const det = {};
           ["legalFirst", "middle", "pref", "usaId", "schoolYear", "citizen"].forEach(k => { const v = s[k] != null ? String(s[k]).trim() : ""; if (v) det[k] = v; });
           const ln = s.lastName ? String(s.lastName).trim() : parts.slice(1).join(" ");
           const fn = s.lastName ? (det.pref || det.legalFirst || parts[0] || "") : (parts[0] || "");
-          return { id: prev ? prev.id : newId("me"), athleteId: prev ? prev.athleteId || null : null, name: nm, firstName: fn, lastName: ln,
-            team: team.code, gender: s.gender || "", age: s.age || null, dob: s.dob || null, ...det, fromInvite: true, events: evs };
-        }).filter(e => e.events.length);
+          return { id: prev ? prev.id : newId("me"), athleteId: prev ? prev.athleteId || null : null, name: s.name, firstName: fn, lastName: ln,
+            team: team.code, gender: s.gender || (prev && prev.gender) || "", age: s.age || null, dob: s.dob || (prev && prev.dob) || null, ...det, fromInvite: true,
+            ...(prev && prev.noShow ? { noShow: prev.noShow } : {}), events: [...evs, ...late] };
+        });
+        const onRelay = new Set((meet.relays || []).flatMap(r => asList(r.legs).filter(Boolean).map(g => g.id)));
+        const kept = old.map((e, i) => { if (used.has(i)) return null;
+          if (!e.fromInvite) return e;
+          const late = asList(e.events).filter(x => x && x.late);
+          return late.length || onRelay.has(e.id) ? { ...e, events: late } : null; }).filter(Boolean);
         const teams = (meet.teams || []).some(t => t.code === team.code) ? meet.teams : [...(meet.teams || []), { code: team.code, name: team.name }];
-        return { ...meet, teams, meetEntries: [...all.filter(e => e.team !== team.code), ...add] };
+        return { ...meet, teams, meetEntries: [...all.filter(e => e.team !== team.code), ...add, ...kept] };
+      }
+      // Entries turned in for events the host has since replaced.
+      function swimSubStale(sub, events) {
+        const nums = new Set(asList(events).map(ev => String(ev.eventNum))), picks = asList(sub && sub.swimmers).flatMap(s => asList(s && s.events));
+        return picks.length > 0 && picks.some(x => x && !nums.has(String(x.eventNum)));
       }
       function swimInviteCounts(sub) {
         const sw = asList(sub && sub.swimmers).filter(s => s && asList(s.events).length);
@@ -3461,7 +3549,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
           const inv = invites[code]; if (!inv) return "none";
           const d = live[code];
           if (d && d.reply && d.reply.v === "declined") return "no";
-          if (d && d.submission) return "in";
+          if (d && d.submission && !swimSubStale(d.submission, meet.events)) return "in";
           if (pastDue || final) return "late";
           if (d && d.reply && d.reply.v === "accepted") return "yes";
           if (d && d.openedAt) return "opened";
@@ -3507,11 +3595,14 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
               if (t.email) await rtdb.ref(`swimInviteIndex/mail/${swimEmailKey(t.email)}/${id}`).set(idx).catch(() => {});
               next[code] = { ...(invites[code] || {}), id, sentAt: Date.now(), inApp: !!t.globalCode };
             }
+            // Inviting one more team after locking the entries opens them for every team again.
+            const again = final ? Object.entries(invites).filter(([c, v]) => v && v.id && !codes.includes(c)).map(([, v]) => v.id) : [];
+            for (const x of again) await rtdb.ref("swimInvites/" + x + "/status").set("open").catch(() => {});
             setMeet(m => ({ ...m, meetUid, invites: next, entriesFinal: null }));
             setJustSent(codes); setPick(new Set());
             const nApp = codes.filter(c => teamOf(c).globalCode).length, nMail = codes.length - nApp;
             setMsg({ ok: true, text: nApp && nMail ? `${nApp} team${nApp === 1 ? " has" : "s have"} it in the app now. Tap Email beside the others to send their link.`
-              : nApp ? `${nApp === 1 ? "The team has" : `All ${nApp} teams have`} it in the app now.` : `${codes.length} invite${codes.length === 1 ? "" : "s"} ready. Tap Email beside each team to send its link.` });
+              : nApp ? `${nApp === 1 ? "The team has" : `All ${nApp} teams have`} it in the app now.${again.length ? " Entries are open again for the other teams too." : ""}` : `${codes.length} invite${codes.length === 1 ? "" : "s"} ready. Tap Email beside each team to send its link.${again.length ? " Entries are open again for the other teams too." : ""}` });
           } catch (e) { setMsg({ ok: false, text: "Couldn't save the invites: " + ((e && e.message) || "try again") }); }
           setBusy(false);
         }
@@ -3867,20 +3958,33 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
           if (!inv || roster) return;
           let draft = null; try { draft = JSON.parse(localStorage.getItem(draftKey) || "null"); } catch (_) {}
           const subAt = inv.submission ? inv.submission.at || 0 : 0;
-          if (draft && draft.at >= subAt && Array.isArray(draft.roster)) { setRoster(draft.roster); return; }
-          const fromSub = asList(inv.submission && inv.submission.swimmers);
+          const mineRows = asList(extraRoster).filter(r => r && r.name);
+          // My own roster knows my swimmers best: its girl/boy and birthday win.
+          const withMine = (base, rows) => { const at = swimPairRows(rows, base), out = base.slice();
+            rows.forEach((r, i) => { const row = { name: r.name, gender: r.gender || "", dob: r.dob || null, usaId: r.usaId || "" };
+              if (at[i] >= 0) out[at[i]] = { ...out[at[i]], gender: row.gender || out[at[i]].gender || "", dob: row.dob || out[at[i]].dob || null };
+              else out.push({ key: newId("cs"), name: r.name, gender: row.gender, dob: row.dob, age: null, seeds: {}, events: {} }); });
+            return out.sort((a, b) => (a.name || "").localeCompare(b.name || "")); };
+          if (draft && draft.at >= subAt && Array.isArray(draft.roster)) {
+            // A draft from before: swimmers added to my roster since then join it.
+            const seen = new Set(asList(draft.seen));
+            setRoster(withMine(draft.roster, draft.seen ? mineRows.filter(r => !seen.has(rowKey(r))) : [])); return;
+          }
+          const fromSub = asList(inv.submission && inv.submission.swimmers).filter(s => s && s.name);
           const base = asList(inv.roster).map(r => ({ key: newId("cs"), name: r.name, gender: r.gender || "", dob: r.dob || null, age: r.age || null,
             seeds: Object.fromEntries(asList(r.seeds).map(x => [String(x.e), x.ms])), events: {} }));
-          fromSub.forEach(s => {
+          const at = swimPairRows(fromSub, base);
+          fromSub.forEach((s, i) => {
             const evs = Object.fromEntries(asList(s.events).map(x => [String(x.eventNum), x.seedMs || null]));
-            const m = base.find(b => (b.name || "").toLowerCase() === (s.name || "").toLowerCase());
-            if (m) m.events = evs; else base.push({ key: newId("cs"), name: s.name, gender: s.gender || "", dob: s.dob || null, age: s.age || null, seeds: {}, events: evs });
+            const det = swimCleanRow({ firstName: s.legalFirst, middle: s.middle, lastName: s.lastName, pref: s.pref, usaId: s.usaId, schoolYear: s.schoolYear, citizen: s.citizen });
+            const own = { gender: s.gender || "", dob: s.dob || null, ...(Object.keys(det).length ? { det } : {}) };
+            if (at[i] >= 0) { const m = base[at[i]]; base[at[i]] = { ...m, ...own, gender: own.gender || m.gender, dob: own.dob || m.dob, events: evs }; }
+            else base.push({ key: newId("cs"), name: s.name, age: s.age || null, seeds: {}, ...own, events: evs });
           });
-          asList(extraRoster).filter(r => r && r.name && !base.some(b => (b.name || "").toLowerCase() === r.name.toLowerCase()))
-            .forEach(r => base.push({ key: newId("cs"), name: r.name, gender: r.gender || "", dob: r.dob || null, age: null, seeds: {}, events: {} }));
-          setRoster(base.sort((a, b) => (a.name || "").localeCompare(b.name || "")));
+          setRoster(withMine(base, mineRows));
         }, [inv]);
-        const save = list => { setRoster(list); setDone(false); try { localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), roster: list })); } catch (_) {} };
+        const rowKey = r => swimNameKey(r) + "|" + (r.dob || "");
+        const save = list => { setRoster(list); setDone(false); try { localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), roster: list, seen: asList(extraRoster).filter(Boolean).map(rowKey) })); } catch (_) {} };
 
         const shell = children => (
           <div style={{ minHeight: "100vh", background: TM.bg, color: TM.ink, fontFamily: "var(--tm-font)" }}>
@@ -3920,10 +4024,13 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         const ageDate = inv.ageUpDate || inv.date || new Date().toLocaleDateString("en-CA");
         const list = roster || [];
         const fits = (sw, ev) => !sw.gender || swimQualifies(sw, ev, ageDate, false);
-        const nSw = list.filter(s => Object.keys(s.events || {}).length).length;
-        const nEnt = list.reduce((n, s) => n + Object.keys(s.events || {}).length, 0);
+        const evNums = new Set(evs.map(ev => String(ev.eventNum))), nOf = s => Object.keys(s.events || {}).filter(k => evNums.has(k)).length;
+        const nSw = list.filter(s => nOf(s)).length;
+        const nEnt = list.reduce((n, s) => n + nOf(s), 0);
         const evName = ev => `${ev.distance} ${strokeShort(ev.stroke)}`;
         const sub = inv.submission;
+        const stale = !!sub && !closed && swimSubStale(sub, evs);           // the host changed the events since
+        const wasIn = !!sub && swimInviteCounts(sub).entries > 0;
 
         function toggle(sw, ev) {
           const k = String(ev.eventNum);
@@ -3951,15 +4058,16 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
           }
           const found = texts.flatMap(t => { try { return parseHytekHy3(t).athletes || []; } catch (_) { return []; } });
           if (!found.length) { setFileMsg({ ok: false, text: "No swimmers found. Pick a Team Manager .hy3 file, or the .zip it came in." }); return; }
-          const have = new Set(list.map(s => (s.name || "").toLowerCase()));
-          const add = found.filter(a => a.name && !have.has(a.name.toLowerCase())).map(a => ({ key: newId("cs"), name: a.name, gender: a.gender || "", dob: a.dob || null, age: a.age || null, seeds: {}, events: {}, det: swimRosterFromHy3(a) }));
+          const at = swimPairRows(found.map(a => ({ ...a, name: a.name || "" })), list);
+          const add = found.filter((a, i) => a.name && at[i] < 0).map(a => ({ key: newId("cs"), name: a.name, gender: a.gender || "", dob: a.dob || null, age: a.age || null, seeds: {}, events: {}, det: swimRosterFromHy3(a) }));
           save([...list, ...add].sort((a, b) => a.name.localeCompare(b.name)));
           setFileMsg({ ok: true, text: `Added ${add.length} swimmer${add.length === 1 ? "" : "s"}${found.length > add.length ? ` (${found.length - add.length} already here)` : ""}.` });
         }
         async function submit() {
+          if (!nEnt && !(wasIn && window.confirm("Take every swimmer out of this meet?"))) return;
           setBusy(true); setErr(null);
-          const mine = n => asList(extraRoster).find(r => r && (r.name || "").toLowerCase() === (n || "").toLowerCase());
-          const swimmers = list.filter(s => Object.keys(s.events || {}).length).map(s => { const r = mine(s.name) || s.det || null;
+          const mineRows = asList(extraRoster).filter(Boolean), at = swimPairRows(list, mineRows);
+          const swimmers = list.map((s, i) => ({ s, r: at[i] >= 0 ? mineRows[at[i]] : s.det || null })).filter(({ s }) => nOf(s)).map(({ s, r }) => {
             return { name: s.name, gender: s.gender || (r && r.gender) || "", dob: s.dob || (r && r.dob) || null, age: s.age || null, ...swimHostDetails(r),
               events: evs.filter(ev => String(ev.eventNum) in s.events).map(ev => ({ eventNum: ev.eventNum, seedMs: s.events[String(ev.eventNum)] || null })) }; });
           try {
@@ -3995,6 +4103,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
             <span aria-hidden="true" style={{ width: 72, height: 72, borderRadius: "50%", background: TM.run, color: "#FFFFFF", display: "inline-flex", alignItems: "center", justifyContent: "center" }}><PdIcon name="check" size={44} width={3.2} /></span>
             <div style={{ fontWeight: 900, fontSize: 26, marginTop: 10 }}>Turned in</div>
             <div style={{ fontSize: 16, fontWeight: 700, color: PD.sub, marginTop: 4 }}>{nSw} swimmer{nSw === 1 ? "" : "s"} · {nEnt} entr{nEnt === 1 ? "y" : "ies"} went to the host.</div>
+            {!nEnt && <div style={{ fontSize: 14, fontWeight: 700, color: PD.sub, marginTop: 8 }}>Your team has no swimmers in this meet now.</div>}
             {!closed && <div style={{ fontSize: 14, fontWeight: 700, color: PD.sub, marginTop: 8 }}>{onBack ? "You can change them from My team" : "You can come back to this link and change them"}{inv.deadline ? ` until ${swimDueText(inv.deadline)}` : ""}. Submitting again replaces them.</div>}
             <button onClick={() => setDone(false)} style={{ ...btnStyle(TM.ink, true), marginTop: 16, gap: 6 }}><PdIcon name="pencil" size={18} />Change entries</button>
           </div>
@@ -4003,7 +4112,8 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         return shell(<>
           {header}
           {banner && <div role="status" style={{ ...rowStyle(banner.c), background: banner.bg, marginTop: 10, fontSize: 15, fontWeight: 800, color: banner.c }}>{banner.t}</div>}
-          {sub && !closed && <div role="status" style={{ ...rowStyle(TM.run), marginTop: 10, fontSize: 14, fontWeight: 800, color: TM.run }}>✓ Turned in {new Date(sub.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}. Change anything and press Submit again.</div>}
+          {stale && <div role="status" style={{ ...rowStyle("#7A5300"), background: "#FFF3D6", marginTop: 10, fontSize: 15, fontWeight: 800, color: "#7A5300" }}>The host changed the events. Pick your swimmers' events again, then press Submit.</div>}
+          {sub && !closed && !stale && <div role="status" style={{ ...rowStyle(TM.run), marginTop: 10, fontSize: 14, fontWeight: 800, color: TM.run }}>✓ Turned in {new Date(sub.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}. Change anything and press Submit again.</div>}
           <div style={{ fontSize: 12, fontWeight: 900, letterSpacing: 1, color: PD.sub, margin: "16px 2px 8px" }}>TAP THE EVENTS FOR EACH SWIMMER</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {list.length === 0 && <div style={{ ...PD_CARD, borderStyle: "dashed", fontSize: 15, fontWeight: 700, color: PD.sub, textAlign: "center" }}>No swimmers yet. Add them below.</div>}
@@ -4075,15 +4185,15 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
           {!closed && (
             <div style={{ position: "sticky", bottom: 0, background: TM.bg, padding: "12px 0 6px", marginTop: 10 }}>
               {err && <div role="alert" style={{ ...rowStyle(TM.live), marginBottom: 8, fontSize: 15, fontWeight: 700 }}>✕ {err}</div>}
-              <button onClick={submit} disabled={busy || !nEnt}
+              <button onClick={submit} disabled={busy || (!nEnt && !wasIn)}
                 style={{ width: "100%", minHeight: 64, borderRadius: 14, border: "none", background: TM.run, color: "#FFFFFF", fontSize: 21, fontWeight: 900, cursor: "pointer",
-                         display: "flex", alignItems: "center", justifyContent: "center", gap: 10, opacity: busy || !nEnt ? 0.45 : 1 }}>
+                         display: "flex", alignItems: "center", justifyContent: "center", gap: 10, opacity: busy || (!nEnt && !wasIn) ? 0.45 : 1 }}>
                 <PdIcon name="check" size={26} width={3} />{busy ? "Sending…" : nEnt
                   ? <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", lineHeight: 1.1 }}>
                       <span>Submit</span>
                       <span style={{ fontSize: 14, fontWeight: 800, opacity: 0.95 }}>{nSw} swimmer{nSw === 1 ? "" : "s"} · {nEnt} entr{nEnt === 1 ? "y" : "ies"}</span>
                     </span>
-                  : <span style={{ fontSize: "clamp(16px, 4.8vw, 21px)" }}>Tap events to enter swimmers</span>}</button>
+                  : <span style={{ fontSize: "clamp(16px, 4.8vw, 21px)" }}>{wasIn ? "Take everyone out" : "Tap events to enter swimmers"}</span>}</button>
             </div>
           )}
         </>);
@@ -4644,9 +4754,9 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         const roster = asList(me && me.roster);
         const saveRoster = list => { if (uid) rtdb.ref("swimCoaches/" + uid + "/roster").set(list).catch(e => setMsg({ ok: false, text: dbErr(e) })); };
         const addToRoster = list => {
-          const have = new Set(roster.map(r => (r.name || "").toLowerCase()));
-          const add = list.filter(r => r.name && !have.has(r.name.toLowerCase()));
-          const upd = roster.map(r => { const n = list.find(x => (x.name || "").toLowerCase() === (r.name || "").toLowerCase()); return n ? swimFillBlanks(r, n) : r; });
+          const rows = list.filter(r => r && r.name), at = swimPairRows(rows, roster);
+          const add = rows.filter((_, i) => at[i] < 0).map(swimCleanRow);
+          const upd = roster.map((r, j) => { const i = at.indexOf(j); return i >= 0 ? swimFillBlanks(r, rows[i]) : r; });
           if (add.length || JSON.stringify(upd) !== JSON.stringify(roster)) saveRoster([...upd, ...add].sort((a, b) => a.name.localeCompare(b.name)));
         };
         const myCode = (team && team.abbr) || code || "";
@@ -4787,7 +4897,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
         if (page.kind === "entries" && cur) return (
           <SwimCoachInvite id={cur.id} onBack={() => setPage({ kind: "home" })} extraRoster={roster} onRosterAdd={addToRoster} />);
         if (page.kind === "day" && cur) return shell(<SwimCoachMeetDay id={cur.id} inv={cur.v} pub={cur.pub} roster={roster} onEntries={() => setPage({ kind: "entries", id: cur.id })} />);
-        if (page.kind === "results" && cur) return shell(<SwimCoachResults inv={cur.v} pub={cur.pub} />);
+        if (page.kind === "results" && cur) return shell(<SwimCoachResults inv={cur.v} pub={cur.pub} roster={roster} />);
 
         // ── my team: roster ──
         if (page.kind === "team") return shell(<SwimCoachRoster team={team} code={code} roster={roster} saveRoster={saveRoster} />);
@@ -5020,21 +5130,28 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
           let added = 0, filled = 0;
           const next = roster.map(r => ({ ...r }));
           found.forEach(a => {
-            const i = next.findIndex(r => (r.name || "").toLowerCase() === a.name.toLowerCase() || (a.usaId && r.usaId && r.usaId.toUpperCase() === a.usaId.toUpperCase()));
+            const i = swimRowOf(next, a);
             if (i < 0) { next.push(a); added++; return; }
             const f = swimFillBlanks(next[i], a); if (JSON.stringify(f) !== JSON.stringify(next[i])) { next[i] = f; filled++; }
           });
           saveRoster(sortRoster(next));
           setFileMsg({ ok: true, text: `Added ${added} swimmer${added === 1 ? "" : "s"}` + (filled ? `, filled in details for ${filled}.` : ".") });
         }
+        // The row being edited, also when the roster changed on another device meanwhile.
+        const rowAt = () => { if (edit.idx == null) return -1; const o = edit.row || {};
+          const byId = o.aid ? roster.findIndex(r => r && r.aid === o.aid) : -1; if (byId >= 0) return byId;
+          const j = swimStableJson(o), same = roster.findIndex(r => swimStableJson(r) === j); return same >= 0 ? same : edit.idx; };
         if (edit) return <SwimmerPage sw={edit.sw} isNew={edit.idx == null} groups={groups} team={team} code={code} input={input}
           onBack={() => setEdit(null)}
           onSave={sw => { const clean = {}; Object.entries(sw).forEach(([k, v]) => { if (v !== "" && v != null && v !== false) clean[k] = v; });
             if (clean.citizen === "USA") delete clean.citizen; if (clean.status === "Normal") delete clean.status;
             clean.name = swimDisplayName(sw);
-            const rest = roster.filter((r, j) => j !== edit.idx && (r.name || "").toLowerCase() !== clean.name.toLowerCase());
-            saveRoster(sortRoster([...rest, clean])); setEdit(null); }}
-          onRemove={() => { saveRoster(roster.filter((_, j) => j !== edit.idx)); setEdit(null); }} />;
+            const at = rowAt(), rest = roster.filter((_, j) => j !== at);
+            // A new swimmer who is already here fills in that row instead of a second one.
+            const same = edit.idx == null ? swimRowOf(rest, clean) : -1;
+            if (same >= 0) rest[same] = swimCleanRow({ ...rest[same], ...clean }); else rest.push(clean);
+            saveRoster(sortRoster(rest)); setEdit(null); }}
+          onRemove={() => { const at = rowAt(); saveRoster(roster.filter((_, j) => j !== at)); setEdit(null); }} />;
 
         const color = (team && team.color) || TM.swim;
         const ql = q.trim().toLowerCase();
@@ -5069,7 +5186,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
             {list.length === 0 && <div style={{ ...PD_CARD, borderStyle: "dashed", fontSize: 15, fontWeight: 700, color: PD.sub, textAlign: "center" }}>No swimmers yet.</div>}
             {list.length > 0 && shown.length === 0 && <div style={{ ...PD_CARD, borderStyle: "dashed", fontSize: 15, fontWeight: 700, color: PD.sub, textAlign: "center" }}>No one matches.</div>}
             {shown.map(({ s, i }) => (
-              <button key={s.name + i} onClick={() => setEdit({ idx: i, sw: s })} aria-label={`Open ${s.name}`}
+              <button key={s.name + i} onClick={() => setEdit({ idx: i, sw: s, row: roster[i] })} aria-label={`Open ${s.name}`}
                 style={{ ...PD_CARD, padding: "10px 12px", display: "flex", alignItems: "center", gap: 10, cursor: "pointer", textAlign: "left", width: "100%", color: TM.ink, opacity: s.inactive ? 0.55 : 1, font: "inherit" }}>
                 <SwimmerShape sw={s} />
                 <span style={{ flex: 1, minWidth: 0 }}>
@@ -5271,6 +5388,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
                     </span>
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ display: "block", fontSize: 17, fontWeight: 900, textDecoration: out ? "line-through" : "none" }}>{l.name}</span>
+                      {asList(l.legs).some(Boolean) && <span style={{ display: "block", fontSize: 13, fontWeight: 700, color: PD.sub }}>{asList(l.legs).filter(Boolean).map((g, i) => `${i + 1} ${g.name}`).join(" · ")}</span>}
                       <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 3 }}>
                         <StrokeChip stroke={ev.stroke} size={12}>{evTxt(ev)}</StrokeChip>
                         <span style={{ fontSize: 13, fontWeight: 800, color: PD.sub }}>Seed {l.seedTime || "NT"}</span>
@@ -5307,7 +5425,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
                   <div style={{ fontSize: 13, fontWeight: 700, color: PD.sub }}>{lateAdds === "open" ? "Goes straight into the meet until it starts." : "The host approves each add."}</div>
                   <div style={{ display: "flex", gap: 8 }}>
                     <button disabled={!add.name || !add.eventNum} onClick={() => { const sw = swOf(add.name);
-                      send({ kind: "add", name: add.name, gender: sw.gender || "", dob: sw.dob || null, eventNum: +add.eventNum, seedMs: parseSeedTime(add.seed) || null }); setAdd(null); }}
+                      send({ ...swimHostDetails(sw), kind: "add", name: add.name, gender: sw.gender || "", dob: sw.dob || null, eventNum: +add.eventNum, seedMs: parseSeedTime(add.seed) || null }); setAdd(null); }}
                       style={{ ...btnStyle(TM.ink), background: PD.teams, borderColor: PD.teams, flex: 2, opacity: add.name && add.eventNum ? 1 : 0.5 }}>Send to the host</button>
                     <button onClick={() => setAdd(null)} style={{ ...btnStyle(TM.ink, true), flex: 1 }}>Cancel</button>
                   </div>
@@ -5332,7 +5450,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
                       <div style={{ fontSize: 12, fontWeight: 900, color: TM.swim }}>HEAT {h.heatNum}</div>
                       {h.lanes.filter(l => l.name).map(l => (
                         <div key={l.lane} style={{ display: "flex", gap: 8, fontSize: 14, fontWeight: l.team === tc ? 900 : 600, padding: "3px 0", background: l.team === tc ? PD.brandSoft : "transparent", borderRadius: 6 }}>
-                          <span style={{ width: 22, textAlign: "right" }}>{l.lane}</span><span style={{ flex: 1, minWidth: 0 }}>{l.name}</span><span style={{ color: PD.sub }}>{l.team}</span><span style={{ width: 62, textAlign: "right" }}>{l.seedTime || "NT"}</span>
+                          <span style={{ width: 22, textAlign: "right" }}>{l.lane}</span><span style={{ flex: 1, minWidth: 0 }}>{l.name}{asList(l.legs).some(Boolean) && <span style={{ display: "block", fontSize: 12, fontWeight: 600, color: PD.sub }}>{asList(l.legs).filter(Boolean).map(g => g.name).join(", ")}</span>}</span><span style={{ color: PD.sub }}>{l.team}</span><span style={{ width: 62, textAlign: "right" }}>{l.seedTime || "NT"}</span>
                         </div>))}
                     </div>))}
                 </details>))}
@@ -5351,7 +5469,14 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
 
       // Coach, results: whole meet or my team, by age group, girls / boys, one event;
       // PDF, labels and the Hy-Tek file for Team Manager.
-      function SwimCoachResults({ inv, pub }) {
+      // The published meet has no birthdays or USA IDs. For my own team's results file they
+      // come from my roster and from what I turned in.
+      function swimFillOwnTeam(meet, code, rows) {
+        return { ...meet, meetEntries: (meet.meetEntries || []).map(e => { if (e.team !== code) return e;
+          const i = swimRowOf(rows, e); if (i < 0) return e;
+          const r = rows[i]; return { ...e, ...swimHostDetails(r), dob: r.dob || null, gender: r.gender || e.gender || "" }; }) };
+      }
+      function SwimCoachResults({ inv, pub, roster }) {
         const [scope, setScope] = useState("team");
         const [age, setAge] = useState("");
         const [gen, setGen] = useState("");
@@ -5375,7 +5500,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
           </span>);
         const medal = p => p === 1 ? PD.gold : p === 2 ? PD.silver : p === 3 ? PD.bronze : "#FFFFFF";
         async function hytek() {
-          const r = meetResultsCl2(meet, tc);
+          const r = meetResultsCl2(swimFillOwnTeam(meet, tc, [...asList(roster), ...asList(inv.submission && inv.submission.swimmers)]), tc);
           if (!r.swims) { setNote("No results for your team yet."); return; }
           const how = await shareOrDownload(`${safeFileName(meet.meetName)} ${tc} results.cl2`, r.text);
           setNote(how === "cancelled" ? null : `${r.swims} swims saved. In Team Manager: File, Import, Meet Results, then pick this file.`);
@@ -5422,6 +5547,7 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
                         border: `2px solid ${r.mark === "DQ" ? TM.live : r.place && r.place <= 3 ? medal(r.place) : TM.line}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 900 }}>{r.place || r.mark}</span>
                       <span style={{ flex: 1, minWidth: 0 }}>
                         <span style={{ display: "block", fontSize: 15, fontWeight: 900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.s.name}</span>
+                        {asList(r.s.legs).some(Boolean) && <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: PD.sub }}>{asList(r.s.legs).filter(Boolean).map(g => g.name).join(", ")}</span>}
                         <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: r.mark === "DQ" ? TM.live : PD.sub }}>{r.mark === "DQ" ? (r.s.dqReason || "Disqualified") : `${r.s.team} · seed ${String(r.s.seedTime || "NT").replace(/^:/, "")}`}</span>
                       </span>
                       {best && <span style={{ background: TM.run, color: "#FFFFFF", borderRadius: 6, padding: "2px 6px", fontSize: 11, fontWeight: 900 }} title="Faster than the entry time">BEST</span>}
@@ -5670,11 +5796,11 @@ ${head}${resultsReportHtml(meet, events, style, team)}</body></html>`);
       function ribbonRows(meet, { team, maxPlace, sort }) {
         const rows = meetSwims(meet).filter(s => !s.dq && s.timeMs != null).map(s => ({ ...s, ev: meet.events.find(ev => evLabel(ev) === s.eventLabel) || {} }));
         resultEvents(meet.events).filter(isRelayEv).forEach(ev => {
-          const done = ev.heats.flatMap(h => h.lanes.filter(l => l.name && l.finalMs != null && !l.dq)).sort((x, y) => x.finalMs - y.finalMs);
+          const done = ev.heats.flatMap(h => h.lanes.filter(l => l.name && l.finalMs != null && !l.dq && !l.scratch)).sort((x, y) => x.finalMs - y.finalMs);
           done.forEach((l, i) => (l.legs || []).filter(Boolean).forEach(leg => {
             const parts = String(leg.name || "").split(/\s+/);
             rows.push({ name: leg.name, firstName: parts[0], lastName: parts.slice(1).join(" "), team: l.team, age: leg.age, relayLetter: l.lastName || "",
-              distance: ev.distance, stroke: ev.stroke, course: ev.course || meet.pool, timeMs: l.finalMs, place: i + 1, eventLabel: evLabel(ev), ev });
+              distance: ev.distance, stroke: ev.stroke, course: ev.course || meet.pool, timeMs: l.finalMs, place: tiePlace(done, i), eventLabel: evLabel(ev), ev });
           }));
         });
         let out = rows.filter(r => (!maxPlace || r.place <= maxPlace) && (!team || r.team === team));
@@ -7133,13 +7259,11 @@ ${html}</body></html>`);
         const [swimTeamLib, setSwimTeamLib] = useState(() => { try { return JSON.parse(localStorage.getItem("swim-teams") || "[]"); } catch (_) { return []; } });
         function persistSwimTeams(list) {
           setSwimTeamLib(list);
-          try { localStorage.setItem("swim-teams", JSON.stringify(list)); } catch (_) {}
-          if (currentUser) rtdb.ref("users/" + currentUser.uid + "/swimTeams").set(list).catch(console.error);
+          swimCloudSave("swimTeams", list, currentUser && currentUser.uid);
         }
         function storeSwimAthletes(list) {
           setSwimAthletes(list);
-          try { localStorage.setItem("swim-athletes", JSON.stringify(list)); } catch (_) {}
-          if (currentUser) rtdb.ref("users/" + currentUser.uid + "/swimAthletes").set(list).catch(console.error);
+          swimCloudSave("swimAthletes", list, currentUser && currentUser.uid);
         }
         // My own coach team (swimCoaches/{uid} and swimTeams/{code}), so the Swim teams
         // page can join it with the same team there: one team, one swimmer list.
@@ -7147,6 +7271,24 @@ ${html}</body></html>`);
         const [swimCoachMe, setSwimCoachMe] = useState(null);
         const [swimCoachTeam, setSwimCoachTeam] = useState(null);
         const swimUid = currentUser && currentUser.uid;
+        // The same account open on two devices: what one saves shows on the other, so the
+        // second never writes an old list over a new one.
+        const swimListsRef = useRef({}); swimListsRef.current = { swimMeets: swimSavedMeets, swimTeams: swimTeamLib, swimAthletes };
+        useEffect(() => {
+          if (!swimLibReady || !swimUid) return;
+          const offs = [["swimMeets", normSavedMeets, setSwimSavedMeets], ["swimTeams", asList, setSwimTeamLib],
+            ["swimAthletes", v => asList(v).filter(Boolean).map(a => ({ ...a, results: asList(a.results) })), setSwimAthletes]].map(([k, norm, set]) => {
+            const ref = rtdb.ref("users/" + swimUid + "/" + k);
+            const fn = s => { const list = norm(s.val() || []);
+              if (swimDbJson(list) === swimDbJson(swimListsRef.current[k])) return;
+              swimListsRef.current = { ...swimListsRef.current, [k]: list }; set(list);
+              try { localStorage.setItem(SWIM_SYNC[k], JSON.stringify(list)); } catch (_) {}
+              swimSyncNote(k, n => n.dirty ? n : { dirty: 0, ids: list.map(swimSyncId(k)) }); };
+            ref.on("value", fn, () => {});
+            return () => ref.off("value", fn);
+          });
+          return () => offs.forEach(f => f());
+        }, [swimLibReady, swimUid]);
         useEffect(() => {
           if (!swimUid) { setSwimCoachMe(null); return; }
           const ref = rtdb.ref("swimCoaches/" + swimUid);
@@ -7190,14 +7332,18 @@ ${html}</body></html>`);
           if (swimOwnTeam.globalCode !== swimCoachCode) {
             // The code changed: my own team follows. Its short code here follows too when it was the old code.
             const oldG = swimOwnTeam.globalCode, mv = sameTeam(swimOwnTeam.code, oldG) && !swimTeamLib.some(x => x !== swimOwnTeam && sameTeam(x.code, swimCoachCode));
-            persistSwimTeams(swimTeamLib.map(x => x === swimOwnTeam ? { ...x, globalCode: swimCoachCode, code: mv ? swimCoachCode : x.code } : x));
+            persistSwimTeams(swimTeamLib.map(x => x === swimOwnTeam ? { ...x, globalCode: swimCoachCode, code: mv ? swimCoachCode : x.code, ...(mv ? { was: [...new Set([...asList(x.was), x.code])] } : {}) } : x));
             if (mv) storeSwimAthletes(swimAthletes.map(a => sameTeam(a.team, swimOwnTeam.code) ? { ...a, team: swimCoachCode } : a));
             return;
           }
           const roster = asList(swimCoachMe && swimCoachMe.roster);
-          const r = swimReconcileTeam(swimAthletes, roster, swimOwnTeam.code, false);
-          if (swimStableJson(r.athletes) !== swimStableJson(swimAthletes)) storeSwimAthletes(r.athletes);
-          if (swimStableJson(r.roster) !== swimStableJson(roster)) setSwimCoachRoster(r.roster);
+          // A moment later, so a change that touches both lists (made on another device) is all here.
+          const t = setTimeout(() => {
+            const now = swimListsRef.current.swimAthletes, r = swimReconcileTeam(now, roster, swimOwnTeam.code, false);
+            if (swimDbJson(r.athletes) !== swimDbJson(now)) storeSwimAthletes(r.athletes);
+            if (swimDbJson(r.roster) !== swimDbJson(roster)) setSwimCoachRoster(r.roster);
+          }, 700);
+          return () => clearTimeout(t);
         }, [swimLibReady, swimUid, swimCoachCode, swimOwnKey, swimRosterKey, swimOwnTeam && swimOwnTeam.globalCode]);
         
         const [swimAddSwimmerEvt, setSwimAddSwimmerEvt] = useState(null);
@@ -8114,28 +8260,20 @@ ${html}</body></html>`);
 
                 // Swim meets and swimmers: the account's copy wins, so a meet set up
                 // on a phone opens on the laptop; anything only on this device goes up.
-                if (data.swimMeets && asList(data.swimMeets).length > 0) {
-                  const sm = normSavedMeets(data.swimMeets);
-                  setSwimSavedMeets(sm); localStorage.setItem("swim-saved-meets", JSON.stringify(sm));
-                } else {
-                  try { const c = JSON.parse(localStorage.getItem("swim-saved-meets") || "[]"); if (c.length) rtdb.ref("users/" + user.uid + "/swimMeets").set(c).catch(() => {}); } catch (_) {}
-                }
-                if (data.swimTeams && asList(data.swimTeams).length > 0) {
-                  const st = asList(data.swimTeams);
-                  setSwimTeamLib(st); localStorage.setItem("swim-teams", JSON.stringify(st));
-                } else {
-                  try { const c = JSON.parse(localStorage.getItem("swim-teams") || "[]"); if (c.length) rtdb.ref("users/" + user.uid + "/swimTeams").set(c).catch(() => {}); } catch (_) {}
-                }
-                if (data.swimAthletes && asList(data.swimAthletes).length > 0) {
-                  const sa = asList(data.swimAthletes).map(a => ({ ...a, results: asList(a.results) }));
-                  setSwimAthletes(sa); localStorage.setItem("swim-athletes", JSON.stringify(sa));
-                } else {
-                  try { const c = JSON.parse(localStorage.getItem("swim-athletes") || "[]"); if (c.length) rtdb.ref("users/" + user.uid + "/swimAthletes").set(c).catch(() => {}); } catch (_) {}
-                }
+                // What this device saved with no signal is added in first.
+                const notes = swimSyncNotes(), mineOf = k => { try { return asList(JSON.parse(localStorage.getItem(SWIM_SYNC[k]) || "[]")); } catch (_) { return []; } };
+                [["swimMeets", normSavedMeets, setSwimSavedMeets], ["swimTeams", asList, setSwimTeamLib],
+                 ["swimAthletes", v => asList(v).filter(Boolean).map(a => ({ ...a, results: asList(a.results) })), setSwimAthletes]].forEach(([k, norm, set]) => {
+                  const there = norm(data[k] || []), here = norm(mineOf(k));
+                  const list = there.length || (notes[k] && notes[k].ids) ? swimPullMerge(k, there, here, notes[k]) : here;
+                  set(list);
+                  if (swimDbJson(list) !== swimDbJson(there)) swimCloudSave(k, list, user.uid);
+                  else { try { localStorage.setItem(SWIM_SYNC[k], JSON.stringify(list)); } catch (_) {} swimSyncNote(k, () => ({ dirty: 0, ids: list.map(swimSyncId(k)) })); }
+                });
 
                 setSwimLibReady(true);
                 if (data.swimArchive && asList(data.swimArchive).length > 0) {
-                  const ar = asList(data.swimArchive);
+                  const ar = asList(data.swimArchive).filter(Boolean).map(e => e.events ? { ...e, events: normSavedMeets([e])[0].events } : e);
                   setSwimArchive(ar); try { localStorage.setItem("swim-archive", JSON.stringify(ar)); } catch (_) {}
                 }
               } catch(e) { console.error("RTDB load:", e); }
@@ -8261,7 +8399,7 @@ ${html}</body></html>`);
           auth.signOut();
           setUserProfile(null); setNeedProfile(false);
           // This phone's copy belongs to the account that just left; the next one must not inherit it.
-          try { ["swim-saved-meets", "swim-teams", "swim-athletes", "swim-archive", "swim-lane-last", "swim-watch-last"].forEach(k => localStorage.removeItem(k)); } catch (_) {}
+          try { ["swim-saved-meets", "swim-teams", "swim-athletes", "swim-archive", "swim-lane-last", "swim-watch-last", "swim-sync"].forEach(k => localStorage.removeItem(k)); } catch (_) {}
           setSwimSavedMeets([]); setSwimTeamLib([]); setSwimAthletes([]); setSwimArchive([]);
           setSwimMeet({ meetName: "", pool: "25y", lanes: 8, events: [], meetEntries: [] });
           setSwimView("home");
@@ -9207,8 +9345,7 @@ ${html}</body></html>`);
         // box can use them; the swim screen keeps its own identical versions.
         function persistSwimMeets(meets) {
           setSwimSavedMeets(meets);
-          localStorage.setItem("swim-saved-meets", JSON.stringify(meets));
-          if (currentUser) rtdb.ref("users/"+currentUser.uid+"/swimMeets").set(meets).catch(console.error);
+          swimCloudSave("swimMeets", meets, currentUser && currentUser.uid);
         }
 
         // A saved meet keeps itself saved: seeding, entries and every heat's times land in the
@@ -9254,8 +9391,7 @@ ${html}</body></html>`);
             const swims = asList(d.swims).filter(x => mine.has(x.team));
             if (!swims.length) return { ok: false, text: "None of the teams in these results are in your Swim Teams. Make your team there first." };
             const r = addSwimsToAthletes(swimAthletes, swims);
-            setSwimAthletes(r.athletes); localStorage.setItem("swim-athletes", JSON.stringify(r.athletes));
-            if (currentUser) rtdb.ref("users/" + currentUser.uid + "/swimAthletes").set(r.athletes).catch(console.error);
+            storeSwimAthletes(r.athletes);
             return { ok: true, text: `Added ${r.added} times from “${fm.meetName}” to your swimmers' profiles.` };
           }
           if (d.kind === "meet" || d.kind === "program") {
@@ -9336,7 +9472,7 @@ ${html}</body></html>`);
         useEffect(() => {
           const invs = swimMeet.invites || {};
           const todo = Object.entries(swimInviteLive).filter(([code, d]) => d && d.submission && invs[code] && d.meetUid === swimMeet.meetUid
-            && (d.submission.at || 0) > (invs[code].mergedAt || 0));
+            && (d.submission.at || 0) !== (invs[code].mergedAt || 0));
           if (!todo.length) return;
           const hold = swimHold();   // the heat on the blocks never moves
           setSwimMeet(m0 => {
@@ -9349,15 +9485,28 @@ ${html}</body></html>`);
           });
           const inc = todo.flatMap(([code, d]) => asList(d.submission.swimmers).filter(x => x && x.name).map(x => {
             const nm = String(x.name).trim().replace(/\s+/g, " "), parts = nm.split(" ");
-            return { name: nm, firstName: parts[0] || "", lastName: parts.slice(1).join(" "), team: code, gender: x.gender || "", dob: x.dob || null, age: x.age || null };
+            const det = {}; ["legalFirst", "middle", "pref", "usaId"].forEach(k => { if (x[k]) det[k] = x[k]; });
+            return { name: nm, firstName: parts[0] || "", lastName: parts.slice(1).join(" "), team: code, gender: x.gender || "", dob: x.dob || null, age: x.age || null, ...det };
           }));
           const r = addAthletesToLibrary(swimAthletes, inc);
           if (r.added || r.updated) {
-            setSwimAthletes(r.athletes);
-            try { localStorage.setItem("swim-athletes", JSON.stringify(r.athletes)); } catch (_) {}
-            if (currentUser) rtdb.ref("users/" + currentUser.uid + "/swimAthletes").set(r.athletes).catch(() => {});
+            storeSwimAthletes(r.athletes);
           }
         }, [swimInviteLive]);
+
+        // The host changed the events, date or name after inviting: every coach's page follows.
+        const swimInvInfo = swimInviteKey === "[]" ? null : { meetName: swimMeet.meetName || "", date: swimMeet.date || "", pool: swimMeet.pool || "25y", ageUpDate: meetAgeDate(swimMeet) || "",
+          events: swimInviteEvents(swimMeet), hasRelays: (swimMeet.events || []).some(isRelayEv) };
+        const swimInvInfoKey = swimInvInfo ? swimDbJson(swimInvInfo) : "";
+        useEffect(() => {
+          if (!isHost || !swimInvInfoKey || swimMeet.entriesFinal) return;
+          const t = setTimeout(() => Object.entries(swimMeet.invites || {}).forEach(([code, v]) => {
+            const d = swimInviteLive[code]; if (!v || !v.id || !d || d.meetUid !== swimMeet.meetUid || d.status === "closed") return;
+            const has = {}; Object.keys(swimInvInfo).forEach(k => { has[k] = d[k] == null ? (k === "hasRelays" ? false : k === "events" ? [] : "") : k === "events" ? asList(d[k]) : d[k]; });
+            if (swimDbJson(has) !== swimInvInfoKey) rtdb.ref("swimInvites/" + v.id).update(JSON.parse(JSON.stringify(swimInvInfo))).catch(() => {});
+          }), 1500);
+          return () => clearTimeout(t);
+        }, [swimInvInfoKey, swimInviteLive, isHost, swimMeet.entriesFinal, swimMeet.meetUid]);
 
         // ── Coach side of the same account (opened from the home page) ──
         const [coachMode, setCoachMode] = useState(false);
@@ -9385,12 +9534,13 @@ ${html}</body></html>`);
           if (!ev) return m0;
           const nm = String(c.name || "").trim().replace(/\s+/g, " "), parts = nm.split(" ");
           const all = m0.meetEntries || [];
-          const prev = all.find(e => e.team === code && (e.name || "").toLowerCase() === nm.toLowerCase());
-          const evRow = { eventNum: ev.eventNum, seedMs: c.seedMs || null, seedTime: c.seedMs ? formatSwimTime(c.seedMs) : "NT" };
+          const team = all.filter(e => e.team === code), at = swimPairRows([{ ...c, name: nm }], team)[0], prev = at >= 0 ? team[at] : null;
+          const evRow = { eventNum: ev.eventNum, seedMs: c.seedMs || null, seedTime: c.seedMs ? formatSwimTime(c.seedMs) : "NT", late: true };
+          const det = {}; SWIM_HOST_FIELDS.forEach(k => { if (c[k]) det[k] = c[k]; });
           const entries = prev
-            ? all.map(e => e !== prev ? e : { ...e, events: [...(e.events || []).filter(x => String(x.eventNum) !== String(ev.eventNum)), evRow] })
+            ? all.map(e => e !== prev ? e : { ...swimFillBlanks(e, det), events: [...(e.events || []).filter(x => String(x.eventNum) !== String(ev.eventNum)), evRow] })
             : [...all, { id: newId("me"), athleteId: null, name: nm, firstName: parts[0] || "", lastName: parts.slice(1).join(" "), team: code,
-                gender: c.gender || "", age: c.dob ? swimAgeOn({ dob: c.dob }, meetAgeDate(m0)) : null, dob: c.dob || null, fromInvite: true, events: [evRow] }];
+                gender: c.gender || "", age: c.dob ? swimAgeOn({ dob: c.dob }, meetAgeDate(m0)) : null, dob: c.dob || null, ...det, fromInvite: true, events: [evRow] }];
           return applyRosterChanges({ ...m0, meetEntries: entries }, hold);
         };
         const swimScratchChange = (m0, code, c) => ({ ...m0, events: (m0.events || []).map(ev => String(ev.eventNum) !== String(c.eventNum) ? ev
@@ -10170,8 +10320,7 @@ ${html}</body></html>`);
 
                 function persistSwimMeets(meets) {
                   setSwimSavedMeets(meets);
-                  localStorage.setItem("swim-saved-meets", JSON.stringify(meets));
-                  if (currentUser) rtdb.ref("users/"+currentUser.uid+"/swimMeets").set(meets).catch(console.error);
+                  swimCloudSave("swimMeets", meets, currentUser && currentUser.uid);
                 }
                 swimSaveMeetRef.current = () => saveCurentMeet();
                 function saveCurentMeet() {
@@ -10227,9 +10376,7 @@ ${html}</body></html>`);
                 }
                 swimLoadMeetRef.current = loadSwimMeet;
                 function persistSwimAthletes(athletes) {
-                  setSwimAthletes(athletes);
-                  localStorage.setItem("swim-athletes", JSON.stringify(athletes));
-                  if (currentUser) rtdb.ref("users/" + currentUser.uid + "/swimAthletes").set(athletes).catch(console.error);
+                  storeSwimAthletes(athletes);
                 }
 
                 function seedOneEvent(eventNum) {
@@ -10410,8 +10557,8 @@ ${html}</body></html>`);
                 }
                 // Put a set of events (from a file or a ready-made meet) in this meet.
                 function useMeetEvents(hv, source, verb) {
-                  const had = swimMeet.events.length;
-                  if (had && !window.confirm(`Replace the ${had} event${had === 1 ? "" : "s"} you have with the ${hv.events.length} from “${source}”? Swimmers already entered will need to be entered again.`)) return false;
+                  const had = swimMeet.events.length, invited = Object.values(swimMeet.invites || {}).some(v => v && v.id);
+                  if (had && !window.confirm(`Replace the ${had} event${had === 1 ? "" : "s"} you have with the ${hv.events.length} from “${source}”? Swimmers already entered will need to be entered again.${invited ? " Invited teams keep their invite, and see the new events to pick from." : ""}`)) return false;
                   const lanes = swimMeet.lanes || 8;
                   const blankHeat = () => ({ heatNum: 1, lanes: Array.from({ length: lanes }, (_, li) => ({
                     lane: li + 1, lastName: "", firstName: "", name: "", age: 0, team: "", seedTime: "NT", seedMs: null, finalMs: null, dq: false, scratch: false })) });
@@ -10422,8 +10569,9 @@ ${html}</body></html>`);
                   setSwimMeet(m => ({ ...m,
                     meetName: m.meetName || hv.meetName, date: m.date || fileDate || today,
                     ageUpDate: m.ageUpDate || (fileDate && hv.ageUpDate) || m.date || fileDate || today,
-                    facility: hv.facility || m.facility, pool: hv.course || m.pool, meetUid: newId("meet"),
-                    events: hv.events.map((ev, i) => ({ ...ev, eventNum: i + 1, heats: [blankHeat()] })),
+                    facility: hv.facility || m.facility, pool: hv.course || m.pool, meetUid: invited && m.meetUid ? m.meetUid : newId("meet"),
+                    // With teams already invited, new events get numbers no old entry can point to.
+                    events: (() => { const from = invited ? swimNextEventNum(m) - 1 : 0; return hv.events.map((ev, i) => ({ ...ev, eventNum: from + i + 1, ...(from ? { eventLabel: ev.eventLabel || String(i + 1) } : {}), heats: [blankHeat()] })); })(),
                     meetEntries: had ? [] : (m.meetEntries || []), relays: had ? [] : (m.relays || []) }));
                   setSwimExpandedEvents({});
                   const relays = hv.events.filter(ev => ev.relay).length;
@@ -10559,11 +10707,16 @@ ${html}</body></html>`);
                         const t = pz.teams[0] || { code: "TEAM", name: "Team" };
                         const byLabel = Object.fromEntries(swimMeet.events.map(ev => [evLabel(ev).toUpperCase(), ev]));
                         const ents = {}; let missing = 0;
+                        // The same file (or a newer one) again: swimmers keep their entry, and so their lane.
+                        const oldTeam = (swimMeet.meetEntries || []).filter(e => e.team === t.code), taken = new Set();
+                        const entKey = x => normName(x.name) + "|" + (x.dob || "");
+                        const newEnt = x => { const i = swimRowOf(oldTeam, x, taken), p = i >= 0 ? oldTeam[i] : null; if (p) taken.add(i);
+                          return { id: p ? p.id : newId("me"), athleteId: p ? p.athleteId || null : null, name: x.name, firstName: x.firstName, lastName: x.lastName, team: t.code, gender: x.gender, age: x.age, dob: x.dob, ...swimHostDetails(x), events: [] }; };
                         pz.entries.forEach(x => {
                           const ev = byLabel[String(x.eventLabel).toUpperCase()];
                           if (!ev) { missing++; return; }
-                          const k = normName(x.name);
-                          ents[k] = ents[k] || { id: newId("me"), athleteId: null, name: x.name, firstName: x.firstName, lastName: x.lastName, team: t.code, gender: x.gender, age: x.age, dob: x.dob, events: [] };
+                          const k = entKey(x);
+                          ents[k] = ents[k] || newEnt(x);
                           ents[k].events.push({ eventNum: ev.eventNum, seedMs: x.seedMs, seedTime: x.seedMs ? formatSwimTime(x.seedMs) : "NT" });
                         });
                         // Relays: each leg points at the swimmer's entry (made here if they swim no individual events).
@@ -10573,18 +10726,18 @@ ${html}</body></html>`);
                           if (!ev || !isRelayEv(ev)) { missing++; return; }
                           const legs = x.legs.map(a => {
                             if (!a) return null;
-                            const k = normName(a.name);
-                            ents[k] = ents[k] || { id: newId("me"), athleteId: null, name: a.name, firstName: a.firstName, lastName: a.lastName, team: t.code, gender: a.gender, age: a.age, dob: a.dob, events: [] };
+                            const k = entKey(a);
+                            ents[k] = ents[k] || newEnt(a);
                             return { id: ents[k].id, name: a.name, age: a.age || null };
                           });
                           const letter = rls.some(r => r.eventNum === ev.eventNum && r.letter === x.letter)
                             ? String.fromCharCode(65 + rls.filter(r => r.eventNum === ev.eventNum).length) : x.letter;
                           rls.push({ id: newId("rl"), eventNum: ev.eventNum, team: t.code, letter, legs, seedMs: x.seedMs, seedTime: x.seedMs ? formatSwimTime(x.seedMs) : "NT" });
                         });
-                        const list = Object.values(ents);
-                        setSwimMeet(m => syncEventEntries({ ...m, teams: [...(m.teams || []).filter(x => x.code !== t.code), { code: t.code, name: t.name }],
+                        const list = Object.values(ents), hold = swimHold();
+                        setSwimMeet(m => applyRosterChanges({ ...m, teams: [...(m.teams || []).filter(x => x.code !== t.code), { code: t.code, name: t.name }],
                           meetEntries: [...(m.meetEntries || []).filter(e => e.team !== t.code), ...list],
-                          relays: [...(m.relays || []).filter(r => r.team !== t.code), ...rls] }));
+                          relays: [...(m.relays || []).filter(r => r.team !== t.code), ...rls] }, hold));
                         out.push(`${t.name}: ${list.length} swimmers, ${list.reduce((n, e) => n + e.events.length, 0)} entries${rls.length ? `, ${rls.length} relay${rls.length === 1 ? "" : "s"}` : ""}${missing ? ` (${missing} for events not in this meet)` : ""}`);
                         continue;
                       }
@@ -12066,7 +12219,9 @@ ${html}</body></html>`);
                               const swims = meetSwims(swimMeet);
                               if (!swims.length) return null;
                               const mine = new Set(swimTeamLib.map(t => t.code));
-                              const known = swims.filter(x => mine.has(x.team));
+                              // A team that changed its code since this meet still gets its times.
+                              const nowCode = c => mine.has(c) ? c : (swimTeamLib.find(t => asList(t.was).includes(c)) || {}).code || c;
+                              const known = swims.map(x => ({ ...x, team: nowCode(x.team) })).filter(x => mine.has(x.team));
                               return (
                                 <div style={{ ...rowStyle(TM.run), margin: "12px 0", display: "flex", flexDirection: "column", gap: 8 }}>
                                   <div style={{ fontWeight: 800 }}>{swims.length} times recorded in this meet</div>
