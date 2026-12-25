@@ -64,6 +64,9 @@ exports.race = async ({ D, A, check, shot }) => {
   // The host's page reloads in the middle of the heat.
   p = await p.reload(); await p.see(/Waiting for 2 lanes/); check("after a reload the heat is still running, with the finish that was in", true); await shot(p, "host-back-in-the-race");
   await p.press("FINISH", { nth: 0 }); await D.sleep(150); await p.press("FINISH", { nth: 0 }); await p.see(/stopped/);
+  // A lane button bounces after the finish is in: the time stays.
+  const had = await p.db("swimLive/" + code + "/results"); await p.eval('() => { ["4", "5", "3"].forEach(key => window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }))); }'); await D.sleep(150);
+  check("a lane button pressed again never changes a time that is in", JSON.stringify(await p.db("swimLive/" + code + "/results")) === JSON.stringify(had));
   // Fix a time by hand.
   await p.press("/^Fix lane . time/", { nth: 0 }); await D.sleep(100); await shot(p, "host-fix-time"); await p.type("/time/i", "31.55"); await D.sleep(500);
   await p.see(/31\.55/); await sp.see(/31\.55/); check("a corrected time reaches the host's lanes and the spectators", true);
@@ -110,7 +113,7 @@ exports.coach = async ({ D, A, check, shot }) => {
   await p.see(/stopped/); await p.press("/^✋ Wait|^Wait/").catch(() => {}); await p.press("Results"); await p.press("/^Send|Send results/"); await D.sleep(2000); await shot(p, "host-results-sent");
   await c.press("Meets"); await D.sleep(300); await c.press("See results"); await c.see(/Results sent/); await shot(c, "coach-results");
   await c.press("Hy-Tek file"); await D.sleep(300); const cl2 = await c.saved();
-  check("the coach's Team Manager file has their swimmers with the right birthdays", cl2 && /^D0/m.test(cl2) && (/Lee, Sam/.test(cl2) ? /01022015|08092014/.test(cl2) : true), (cl2 || "no file").slice(0, 600));
+  check("the coach's Team Manager file has their swimmers with the right birthdays", cl2 && /^D0/m.test(cl2) && new Set(cl2.match(/Lee, Sam.*?(01022015|08092014)/g)).size === Math.min(2, new Set(cl2.match(/^D0.*Lee, Sam.*$/gm)).size), (cl2 || "no file").slice(0, 600));
   for (const x of [p, c]) check(x.name + ": no database write was turned away", !(await x.denied()).length, (await x.denied()).join());
 };
 
@@ -143,6 +146,28 @@ exports.devices = async ({ D, check }) => {
   await a.press("Add swimmer"); await a.type("Swimmer name", "Ivy Lake"); await a.press("Add swimmer"); await b.see(/Ivy Lake/); check("a swimmer added on the phone shows on the laptop", true);
   await b.press("/Cai Deck/"); await b.press("/Delete swimmer/"); await D.sleep(200); await a.press("Done"); await a.press("Add swimmer"); await a.type("Swimmer name", "Zoe Hart"); await a.press("Add swimmer"); await D.sleep(300);
   const names = Object.values(await a.db("users/" + HOST.uid + "/swimAthletes")).map(x => x.name).sort().join(); check("a delete on the laptop stays deleted when the phone saves next", names === "Bea Pool,Ivy Lake,Zoe Hart", names);
+};
+
+// The page reloads in the middle of a heat with hardly any signal.
+exports.signal = async ({ D, A, check, shot }) => {
+  seedDb(D); let p = await openHost(D); await setUpMeet(D, A, p); await p.press("/Heat 1 . 3 swimmers/"); await goLive(D, p); await p.press("▶ START"); await D.sleep(2200); await p.press("FINISH", { nth: 0 }); await p.see(/Waiting for 2 lanes/); await D.sleep(1700);
+  await p.eval('() => { localStorage.setItem("test-no-signal-until", String(Date.now() + 7000)); }'); p = await p.reload(); await p.see(/Reconnecting to your live meet/); check("with no signal it says it is reconnecting", true); await shot(p, "host-reconnecting");
+  await p.see(/Waiting for 2 lanes/, 15000); check("the heat comes back once the signal does", !/Reconnecting/.test(await p.text())); check("no database write was turned away", !(await p.denied()).length, (await p.denied()).join());
+};
+
+// The host runs the meet on a laptop while their phone also has it open.
+exports.meets = async ({ D, A, check, shot }) => {
+  seedDb(D); const p = await openHost(D); await setUpMeet(D, A, p); await D.sleep(300);
+  const q = await D.open("host phone", { user: HOST, url: SITE, store: { "tm-role": "host" } }); await q.press("Load"); await D.sleep(300);
+  await p.press("/Heat 1 . 3 swimmers/"); await p.press("▶ START"); await D.sleep(2200); for (let i = 0; i < 3; i++) { await p.press("FINISH", { nth: 0 }); await D.sleep(120); } await p.see(/stopped/); await D.sleep(1900);
+  const times = async () => Object.values((await meetOf(p)).events).flatMap(ev => Object.values(ev.heats || {}).flatMap(h => Object.values(h.lanes || {}))).filter(l => l.finalMs != null).length;
+  check("three times are saved", await times() === 3, await times());
+  await q.eval('() => { window.dispatchEvent(new Event("pagehide")); }'); await D.sleep(200); check("the phone going to sleep leaves the times alone", await times() === 3, await times());
+  await q.press("Setup"); await q.press("/^Meet name/").catch(() => {}); await q.type("Summer Invitational", "Two Device Meet"); await D.sleep(2000); const m = await meetOf(p);
+  check("an edit on the phone is saved and the times stay", m.meetName === "Two Device Meet" && await times() === 3, m.meetName + " " + await times()); await p.press("Setup"); await p.press("/^Meet name/").catch(() => {});
+  check("the laptop shows the new name", (await p.fields()).some(x => /Two Device Meet/.test(x)), (await p.fields()).join(" | "));
+  // An edit made just before opening the meet again is kept.
+  await q.type("Summer Invitational", "Last Second Name"); await q.press("Meets"); await q.press("Load"); await D.sleep(300); check("an edit made just before Load is kept", (await meetOf(p)).meetName === "Last Second Name", (await meetOf(p)).meetName);
 };
 
 // Every other page once, with the ready-made sample meet: does it open, and does it fit the screen?

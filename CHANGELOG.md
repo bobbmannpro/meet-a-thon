@@ -21,12 +21,16 @@ On the test copy only (branch claude/project-thread-in0w4h). Not live yet. It al
 - Best times: a DQ or a corrected time takes the best time back and brings the old one with it.
 - Results: ties share a place on relay ribbons, scratched lanes stay out of results and files, a meet with only relay times can be saved for Team Manager, age groups in the .cl2 are written the way Team Manager reads them.
 - The same entries file brought in twice keeps every swimmer's lane. Two swimmers with one name stay two.
-- One account on two devices: what one saves shows on the other, a delete stays deleted, and a save made with no signal isn't lost.
+- One account on two devices: what one saves shows on the other, a delete stays deleted, and a save made with no signal isn't lost. The same meet can be open on both: an old copy never wipes the times, and changes made on both are both kept.
+- A lane button pressed again (or bouncing) never changes a time that is already in.
+- With hardly any signal, a reloaded page says "Reconnecting to your live meet…" and keeps trying until the heat is back.
+- "Code only" stays set when a meet is opened again, an edit made just before opening another meet is saved, and a meet's swims are never counted twice on a swimmer's page.
 
 **Coaches**
 - If the host changes the events, date or name after inviting, the coach's page follows and says so.
 - Turning entries in again keeps meet-day adds, relay swimmers and each swimmer's lane. A coach can take everyone out.
 - Two swimmers with the same name each have their own scratch and their own details. Editing one roster row no longer drops the other.
+- Combined events stay on the coach's list, so nobody drops out when a coach turns in again. A meet-day add for one of two swimmers with the same name goes to the right one.
 - Meet day and results show who is on each relay. The coach's Team Manager file has their own swimmers' legal names, birthdays and USA IDs.
 
 **Lane timers and spectators**
@@ -35,7 +39,7 @@ On the test copy only (branch claude/project-thread-in0w4h). Not live yet. It al
 
 - Small phones (360 wide): the name in the top bar no longer runs under Switch, long emails wrap, the entry buttons fit, and the live panel folds away at START so the lanes have the screen.
 
-**Tests:** 60 new checks in tests/meet, and tests/flow runs a made-up meet through the site in Chrome on every change (host, coach, lane phones, spectator, two devices) at phone and computer size, with a stand-in for the database. Made-up swimmers only.
+**Tests:** 70 new checks in tests/meet, and tests/flow runs a made-up meet through the site in Chrome on every change (host, coach, lane phones, spectator, two devices, hardly any signal) at phone and computer size, with a stand-in for the database. Made-up swimmers only.
 
 ## 2026-12-22: open gaps from the Dec 15 test run
 

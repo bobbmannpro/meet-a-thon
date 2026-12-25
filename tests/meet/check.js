@@ -161,6 +161,33 @@ const setLane = (m, n, who, patch) => ({ ...m, events: m.events.map(e => e.event
   check("meet entries follow the merge and the undo", linked.meetEntries.every(e => e.athleteId === "1") && A.swimUnlink(linked, "2", "1").meetEntries.map(e => e.athleteId).join() === "2,1", linked);
   check("\"Two swimmers\" keeps the pair off the list", A.swimFindDups([{ ...a, notSame: ["2"] }, b], "SHRK").length === 0 && A.swimFindDups([a, b], "SHRK").length === 1, "asked again");
 }
+// The same meet open on two devices, and the small print around it.
+{
+  const L = (lane, name, x) => ({ lane, name, team: "SHRK", entryId: "e" + name, seedMs: 30000, ...x });
+  const saved = { id: "m1", meetName: "Dual", pool: "25y", updatedAt: 1000, events: [{ eventNum: 1, distance: 50, stroke: "Freestyle", heats: [{ heatNum: 1, lanes: [L(4, "Bea"), L(5, "Cai")] }] }, { eventNum: 2, distance: 50, stroke: "Backstroke", heats: [{ heatNum: 1, lanes: [L(4, "Dee")] }] }],
+    meetEntries: [{ id: "eBea", name: "Bea", team: "SHRK", events: [{ eventNum: 1, seedMs: 30000 }] }, { id: "eCai", name: "Cai", team: "SHRK", events: [{ eventNum: 1 }] }, { id: "eDee", name: "Dee", team: "SHRK", events: [{ eventNum: 2 }] }] };
+  const open = () => A.swimOpenMeet(JSON.parse(JSON.stringify(saved))), base = open(), lane = (m, e, l) => m.events[e].heats[0].lanes.find(x => x.lane === l);
+  const same = (a, b) => A.swimDbJson(A.swimMeetSaved(a)) === A.swimDbJson(A.swimMeetSaved(b));
+  const run = open(); lane(run, 0, 4).finalMs = 31000; lane(run, 0, 5).finalMs = 32000;
+  check("an old copy left open takes the times saved on the other device", same(A.swimBlendMeet(base, open(), run), run) || lane(A.swimBlendMeet(base, open(), run), 0, 4).finalMs === 31000, "times lost");
+  const edit = open(); edit.meetName = "Dual Meet"; lane(edit, 1, 4).finalMs = 40000; lane(edit, 0, 5).dq = true;
+  const both = A.swimBlendMeet(base, edit, run);
+  check("changes made on both devices are both kept, down to the lane", both.meetName === "Dual Meet" && lane(both, 0, 4).finalMs === 31000 && lane(both, 0, 5).finalMs === 32000 && lane(both, 0, 5).dq && lane(both, 1, 4).finalMs === 40000, both.events);
+  const drop = open(); drop.meetEntries = drop.meetEntries.filter(e => e.id !== "eDee"); const add = open(); add.meetEntries.push({ id: "eEva", name: "Eva", team: "SHRK", events: [{ eventNum: 1 }] });
+  check("a swimmer taken out here and one added there: both hold", A.swimBlendMeet(base, drop, add).meetEntries.map(e => e.name).join() === "Bea,Cai,Eva", "");
+  const re = open(); re.events[0].heats[0].lanes = [L(4, "Cai"), L(5, "Bea")]; const mix = A.swimBlendMeet(base, re, run).events[0].heats[0].lanes;
+  check("a heat seeded again on one device never mixes two line-ups", mix.map(l => l.name + l.finalMs).join() === "Bea31000,Cai32000", mix);
+  check("a save always counts as later than the one it replaces, even with a slow clock", A.swimNextSave({ updatedAt: 9e15 }) === 9e15 + 1, "");
+  check("a meet kept to its code stays that way after it's opened again", A.swimOpenMeet({ ...saved, ...A.swimMeetToSave({ ...base, listed: false }) }).listed === false && A.swimOpenMeet(saved).listed !== false, "");
+  check("combined events stay on a coach's list", A.swimInviteEvents({ events: [{ eventNum: 1, stroke: "Freestyle", distance: 50 }, { eventNum: 2, stroke: "Freestyle", distance: 50, mergedInto: 1 }] }).length === 2, "");
+  const rows = [{ name: "Sam Lee", dob: "2015-01-02", usaId: "A1" }, { name: "Sam Lee", dob: "2014-08-09", usaId: "B2" }, { name: "Sam Lee", dob: "2014-08-09", usaId: "B2" }], fill = ages => A.swimFillOwnTeam({ date: "2026-12-05", meetEntries: ages.map((age, i) => ({ id: "s" + i, name: "Sam Lee", team: "SHRK", age })) }, "SHRK", rows).meetEntries.map(e => e.dob || "-").join();
+  check("two swimmers with one name keep their own birthday in the coach's file", fill([12, 11]) === "2014-08-09,2015-01-02" && fill([9]) === "-", fill([12, 11]) + " " + fill([9]));
+  const sub = { at: 77, swimmers: [rows[1], rows[0]].map(r => ({ ...r, events: [{ eventNum: 1 }] })) }, got = A.swimPubMeet({ date: "2027-01-09", events: saved.events, ...A.mergeInviteSubmission({ events: saved.events, meetEntries: [], teams: [] }, { code: "SHRK", name: "Shark Bay" }, sub) });
+  check("same name and same age: the line the coach turned in says which", A.swimFillOwnTeam(got, "SHRK", rows, sub).meetEntries.map(e => e.dob).join() === "2014-08-09,2015-01-02" && !/2014|2015|A1|B2/.test(JSON.stringify(got.meetEntries)), got.meetEntries);
+  const meet = { ...A.swimOpenMeet(saved), meetEntries: [{ id: "eBea", name: "Bea", team: "SHRK", athleteId: "a1", events: [] }], date: "2026-12-05" }; lane(meet, 0, 4).finalMs = 31000;
+  const once = A.swimRecordMeetTimes([{ id: "a1", name: "Bea", timeHistory: [], personalBests: {}, results: [] }], meet), twice = A.swimRecordMeetTimes(once, { ...meet, meetUid: "meet_x" });
+  check("a meet that gets its lasting id later doesn't count its swims twice", twice[0].timeHistory.length === 1, twice[0].timeHistory);
+}
 fs.unlinkSync(tmp);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;

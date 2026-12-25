@@ -16,6 +16,7 @@ const NAMES = [
  "swimRelink","swimUnlink","swimNameKey","swimRowOf","swimPairRows","swimDbJson","swimSyncId","swimSwimKey","swimUnionSwims","swimBetterTimes","swimPullMerge","swimInviteEvents",
  "swimSubStale","swimInviteCounts","swimFillOwnTeam","ribbonRows","swimEntryFromAthlete","swimResultIsFor","swimLaneResult","swimApplyLanes","swimFinishedHeats",
  "swimLaneHas","swimRecordMeetTimes","swimUnseededNext","swimPubMeet","swimMeetFromPub","swimQualifies",
+ "SWIM_MEET_IDS","swimOpenMeet","swimBlend","swimNextSave","swimMeetSaved","swimBlendMeet",
  "resultsRowsAll","resultsRowsOf","resultsEventsOf","resultsDate","resultsReportHtml","openResultsReport"];
 function extract(src, name) {
   const re = new RegExp(`^\\s*(function ${name}\\s*\\(|const ${name}\\s*=)`, "m");
