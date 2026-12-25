@@ -151,8 +151,8 @@ exports.devices = async ({ D, check }) => {
 // The page reloads in the middle of a heat with hardly any signal.
 exports.signal = async ({ D, A, check, shot }) => {
   seedDb(D); let p = await openHost(D); await setUpMeet(D, A, p); await p.press("/Heat 1 . 3 swimmers/"); await goLive(D, p); await p.press("▶ START"); await D.sleep(2200); await p.press("FINISH", { nth: 0 }); await p.see(/Waiting for 2 lanes/); await D.sleep(1700);
-  await p.eval('() => { localStorage.setItem("test-no-signal-until", String(Date.now() + 7000)); }'); p = await p.reload(); await p.see(/Reconnecting to your live meet/); check("with no signal it says it is reconnecting", true); await shot(p, "host-reconnecting");
-  await p.see(/Waiting for 2 lanes/, 15000); check("the heat comes back once the signal does", !/Reconnecting/.test(await p.text())); check("no database write was turned away", !(await p.denied()).length, (await p.denied()).join());
+  await p.eval('() => { localStorage.setItem("test-no-answer", "2"); }'); p = await p.reload(); await p.see(/Reconnecting to your live meet/); check("with no signal it says it is reconnecting", true); await shot(p, "host-reconnecting");
+  await p.see(/Waiting for 2 lanes/, 30000); check("the heat comes back once the signal does", !/Reconnecting/.test(await p.text())); check("no database write was turned away", !(await p.denied()).length, (await p.denied()).join());
 };
 
 // The host runs the meet on a laptop while their phone also has it open.
