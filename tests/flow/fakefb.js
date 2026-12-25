@@ -91,14 +91,15 @@
       remove: () => write([[p, null]]),
       push: v => { const c = ref(p + "/" + pushId()), done = v === undefined ? Promise.resolve() : c.set(v); c.then = (a, b) => done.then(() => a && a(ref(c.toString())), b); c.catch = f => done.catch(f); return c; },
       transaction: f => { const v = f(out(get(p))); if (v === undefined) return Promise.resolve({ committed: false, snapshot: snap(p, get(p)) }); return write([[p, v]]).then(() => ({ committed: true, snapshot: snap(p, get(p)) })); },
-      once: (_, ok) => new Promise(res => setTimeout(() => { const s = snap(p, get(p)); if (ok) ok(s); res(s); }, 5)),
-      on: (_, fn) => { const s = { path: p, fn, last: null }; subs.push(s); setTimeout(() => { if (!subs.includes(s)) return; const v = get(p); s.last = JSON.stringify(v); fn(snap(p, v)); }, 3); return fn; },
+      once: (_, ok) => new Promise(res => setTimeout(() => { const s = snap(p, get(p)); if (ok) ok(s); res(s); }, p.startsWith("hostAccess") ? 300 : 5)),
+      on: (_, fn) => { const s = { path: p, fn, last: null }; subs.push(s); setTimeout(() => { if (!subs.includes(s)) return; const v = get(p); s.last = JSON.stringify(v); fn(snap(p, v)); }, p.startsWith("hostAccess") ? 300 : 3); return fn; },
       off: (_, fn) => { for (let i = subs.length - 1; i >= 0; i--) if (subs[i].path === p && (!fn || subs[i].fn === fn)) subs.splice(i, 1); },
       onDisconnect: () => ({ set: () => Promise.resolve(), remove: () => Promise.resolve(), update: () => Promise.resolve(), cancel: () => Promise.resolve() }),
       orderByChild: () => r, orderByKey: () => r, limitToLast: () => r, limitToFirst: () => r, equalTo: () => r, startAt: () => r, endAt: () => r
     };
     return r;
   };
+  // The plan check answers a moment after everything else, as it can on a phone.
   put(".info", { connected: true, serverTimeOffset: 0 });
   const heard = [];
   const auth = { currentUser: user, onAuthStateChanged: f => { heard.push(f); setTimeout(() => f(auth.currentUser), 5); return () => {}; },

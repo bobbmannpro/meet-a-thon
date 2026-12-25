@@ -9655,13 +9655,14 @@ ${html}</body></html>`);
         useEffect(() => { if (swimMeet && swimMeet._id) { try { localStorage.setItem("swim-open-meet", JSON.stringify({ id: swimMeet._id, live: !!swimLiveCode, at: Date.now() })); } catch (_) {} } }, [swimMeet, swimLiveCode]);
         const swimReopened = useRef(false);
         useEffect(() => {
-          if (!swimLibReady || !isHost || view !== "swim" || swimReopened.current) return;
+          // Wait for the host's page itself: a plan check can come between sign-in and here.
+          if (swimReopened.current || !swimLibReady || !isHost || view !== "swim" || !swimLoadMeetRef.current) return;
           swimReopened.current = true;
           if (swimMeet && (swimMeet._id || (swimMeet.events || []).length)) return;
           let was = null; try { was = JSON.parse(localStorage.getItem("swim-open-meet") || "null"); } catch (_) {}
           const m = was && was.live && Date.now() - was.at < 12 * 3600000 && (swimListsRef.current.swimMeets || []).find(x => x.id === was.id && x.live);
-          if (m && swimLoadMeetRef.current) { swimLoadMeetRef.current(m); setSwimView("race"); }
-        }, [swimLibReady, isHost, view]);
+          if (m) { swimLoadMeetRef.current(m); setSwimView("race"); }
+        });
         // Leaving the page (closing it, or the phone switching apps) saves right away.
         useEffect(() => {
           const now = () => { if (swimAutosaveNow.current) swimAutosaveNow.current(); }, hid = () => { if (document.visibilityState === "hidden") now(); };
@@ -10485,7 +10486,7 @@ ${html}</body></html>`);
                       <span style={{ fontSize: 18, fontWeight: 900 }}>Your data & privacy</span></div>
                     {currentUser && !currentUser.emailVerified && (
                       <div style={{ marginBottom: 12 }}>
-                        <div style={{ fontSize: 15, fontWeight: 700 }}>Confirm your email ({currentUser.email})</div>
+                        <div style={{ fontSize: 15, fontWeight: 700, overflowWrap: "anywhere" }}>Confirm your email ({currentUser.email})</div>
                         <div style={TM_CAPTION}>We sent you a link. It keeps your account recoverable and makes sure results reach you.</div>
                         <button onClick={() => currentUser.sendEmailVerification().then(() => setPrivacyMsg("Sent — check your inbox (and spam).")).catch(() => setPrivacyMsg("Please wait a few minutes before asking for another one."))}
                           style={{ ...btnStyle(TM.ink, true), minHeight: 40, fontSize: 14, marginTop: 6 }}>Resend confirmation email</button>
