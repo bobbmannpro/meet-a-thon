@@ -15,7 +15,7 @@ Test copy only, on the branch claude/slim-rows. Not live until Bobby says so. Hi
 - A lane phone that died after I'M READY still showed as ready. Now it doesn't.
 - With no signal the host's screen kept saying "Waiting for 3 lanes". Now it says "No signal. Tap FINISH here".
 - The host's screen could go to sleep during a meet. It stays on now while a heat is up, like the lane phones.
-- iPhone: a slow press on a button selected its words and lost the tap.
+- iPhone: a slow press selected the words on the screen, all in blue, and could lose the tap. Nothing gets selected on the race screen and the lane phone now.
 - iPhone: the start sound could be late or silent at the first START, after a phone call, or with the silent switch on. The lane phones' beep could stop after a few heats.
 - A spectator who went on to time a lane landed back on the spectator screen after a reload. So did a timer who opened the link again. Both get their lane back. A timer who tapped Leave isn't put back.
 - Stop, on the live meet, asks first when lane phones are connected.
