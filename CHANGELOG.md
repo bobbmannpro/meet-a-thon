@@ -2,7 +2,7 @@
 
 ## 2026-12-25: Slim rows on the race screen
 
-Test copy only, on the branch claude/slim-rows. Not live until Bobby says so. His pick from two drawings: "Build 1".
+Live on swimmeet.studio Dec 25, 2026, on Bobby's yes ("Put it live"). His pick from two drawings: "Build 1".
 
 - On a phone, from START until the next heat comes up, the race screen is one line for the heat, Reset and the clock, then one slim row per lane, then who swims next.
 - Six lanes and the next heat fit above the big button at 360 wide, with no scrolling. The places show as each swimmer finishes.
