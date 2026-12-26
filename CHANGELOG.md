@@ -2,7 +2,7 @@
 
 ## 2026-12-25: the flow of a meet, heat by heat
 
-On branch claude/meet-flow-fixes only. Not live, waiting on Bobby's yes. Asked for: "The flow of the meet doesn't work well. There's a few bugs."
+Live on swimmeet.studio Dec 25, 2026, on Bobby's yes. Asked for: "The flow of the meet doesn't work well. There's a few bugs."
 
 **Taps on a phone (the big ones)**
 - START tapped near its right side skipped the heat: the button changed under the finger and the phone gave the tap to "Next heat".
