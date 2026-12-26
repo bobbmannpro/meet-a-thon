@@ -43,5 +43,5 @@ module.exports = async function make(root, modules) {
       die: async () => { pages.splice(pages.indexOf(page), 1); w.close(); },
       close: async () => { pages.splice(pages.indexOf(page), 1); w.close(); }, shot: async () => {}, wide: async () => null });
   }
-  return { open, errors, db, sleep, done: async () => { pages.forEach(p => p.w.close()); } };
+  return { open, errors, pages, db, sleep, done: async () => { pages.forEach(p => p.w.close()); } };
 };

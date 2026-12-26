@@ -310,6 +310,7 @@ exports.helper = async ({ D, check }) => {
 const wander = async ({ D, check, shot }, seed, role) => {
   let r = seed * 7919 + 1; const rnd = n => { r = (r * 48271) % 2147483647; return r % n; }; seedDb(D);
   let p = role === "coach" ? await D.open("coach", { user: COACH, url: SITE, store: { "tm-role": "host" } }) : await openHost(D); if (role !== "coach") await p.press("/Try a sample meet/"); if (role === "race") { await p.press("Race"); await p.press("/Heat 1 . /", { nth: rnd(6) }); }
+  await p.see(/\S{3}/); await D.sleep(800);
   const NO = /account|sign out|google|apple|subscri|billing|plan|video|sec$|privacy|install|^switch$|owner|invite code|promo/i, log = [], end = Date.now() + 42000; let bad = "";
   while (Date.now() < end && !bad) {
     const b = [...new Set((await p.buttons()).filter(x => !/\(off\)$/.test(x) && x.trim() && !NO.test(x)))]; if (!b.length) { bad = "no buttons left"; break; }
@@ -322,3 +323,21 @@ const wander = async ({ D, check, shot }, seed, role) => {
   await shot(p, role + "-" + seed); check(`${log.length} random taps, ${role} ${seed}`, !bad, bad + "\n   last taps: " + log.slice(-12).join(" > "));
 };
 for (const [n, role] of [[1, "race"], [2, "race"], [3, "host"], [4, "host"], [5, "host"], [6, "coach"]]) exports["wander" + n] = x => wander(x, n, role);
+
+// The start sound and the lane phones' beep: the speaker is open before START, from the taps that led there. An iPhone opens it no other way.
+exports.sound = async ({ D, check }) => {
+  seedDb(D); const p = await openHost(D), state = x => x.eval('() => typeof startAudio === "undefined" || !startAudio ? "closed" : startAudio.state'); if (!(await p.eval("() => !!(window.AudioContext || window.webkitAudioContext)"))) return;
+  await p.press("/Try a sample meet/"); await p.press("Race"); await p.tap("/Heat 1 . /", { nth: 0 }); await D.sleep(300); check("the speaker is open before the first START", await state(p) === "running", await state(p));
+  await p.tap("▶ START"); await D.sleep(300); check("START starts the heat", /Waiting for 5 lanes/.test(await p.text())); check("and the speaker stays open", await state(p) === "running", await state(p));
+};
+
+// One lane phone through two heats: ready, stop, taken back, put back, DQ, and on to the next heat.
+exports.lane = async ({ D, check, shot }) => {
+  seedDb(D); const p = await openHost(D); await p.press("/Try a sample meet/"); await p.press("Race"); await p.press("/Heat 1 . /", { nth: 0 }); const code = await goLive(D, p), t = await lanePhone(D, code, 3); await shot(t, "waiting");
+  await t.tap("/I'M READY/"); await p.see(/1 ready/); check("I'M READY shows on the host", true); await shot(t, "ready"); await D.sleep(850); await p.press("▶ START"); await t.see(/STOP/); await shot(t, "stop");
+  await t.tap("STOP"); await D.sleep(100); check("a tap in the first 2 seconds isn't a finish", !/FINISH RECORDED/.test(await t.text())); await D.sleep(2100); await t.tap("STOP", { times: t.touch ? 2 : 1 }); await t.see(/FINISH RECORDED/); await p.see(/Waiting for 4 lanes/); check("STOP reaches the host, and a second tap changes nothing", true); await shot(t, "recorded");
+  await t.tap("/Tapped by mistake/"); await p.see(/Waiting for 5 lanes/); await t.tap("/^↷ Put/"); await p.see(/Waiting for 4 lanes/); check("a STOP can be taken back and put back", true);
+  await t.tap("/^DQ this/"); await D.sleep(200); check("a DQ from the lane reaches the host", !!Object.values(Object.values(Object.values(await p.db("swimLive"))[0].events)[0].heats)[0]); while (/Waiting for/.test(await p.text())) await p.press("FINISH", { nth: 0 }); await toHeat(D, p, "2/1");
+  await t.see(/Event 2/); await t.see(/I'M READY/); check("the phone moves on to the next heat, ready to tap", true); await D.sleep(850); await p.press("▶ START"); await t.see(/STOP/); await D.sleep(2100); await t.tap("STOP"); await t.see(/FINISH RECORDED/); check("and times it", true);
+  const v = await t.eval('() => typeof startAudio === "undefined" || !startAudio ? "closed" : startAudio.state'); check("its beep has an open speaker", v === "running" || !(await t.eval("() => !!(window.AudioContext || window.webkitAudioContext)")), v);
+};

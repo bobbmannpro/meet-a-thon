@@ -1,0 +1,58 @@
+// Runs the flows in real iPhone Safari, in Apple's iPhone simulator on a Mac:
+//   safaridriver -p 4444 &   node tests/flow/run.js iphone <folder with jsdom, react, babel> taps
+// One page at a time can be on the iPhone: IPHONE says which one ("host" by default, or e.g. "lane 3").
+// The other people's pages run without a browser (jsdom-driver.js) and share the same stand-in database.
+const fs = require("fs"), path = require("path"), http = require("http");
+const WD = "http://localhost:4444", ON = process.env.IPHONE || "host";
+let ses = null;   // one Safari for the whole run: opening one takes long
+const wd = async (method, p, body) => { const r = await fetch(WD + p, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }), j = await r.json().catch(() => ({})); if (!r.ok || (j.value && j.value.error)) throw new Error("safaridriver: " + JSON.stringify(j.value || r.status).slice(0, 300)); return j.value; };
+module.exports = async function make(root, modules) {
+  const D = await require("./jsdom-driver.js")(root, modules), here = n => fs.readFileSync(path.join(__dirname, n), "utf8"), sleep = D.sleep, rest = D.open, toPhone = [];
+  let cur = null, first = true;
+  const page0 = () => { const u = cur, s = `window.__user = ${JSON.stringify(u.user || null)}; window.__db = ${JSON.stringify(D.db.json)};${first ? `localStorage.clear(); Object.entries(${JSON.stringify(u.store)}).forEach(([k, v]) => localStorage.setItem(k, v));` : ""}
+    window.__dialogs = []; window.confirm = m => { window.__dialogs.push(m); return !window.__sayNo; }; window.alert = m => { window.__dialogs.push(m); };
+    window.__errs = []; window.addEventListener("error", e => window.__errs.push(String(e.error && e.error.stack || e.message).slice(0, 400))); window.addEventListener("unhandledrejection", e => window.__errs.push("rejection: " + String(e.reason && e.reason.stack || e.reason).slice(0, 400)));
+    const ce = console.error; console.error = (...a) => { const t = a.map(x => x && x.stack ? x.stack.slice(0, 300) : String(x)).join(" "); if (!/DevTools|BABEL/.test(t)) window.__errs.push("console: " + t.slice(0, 300)); ce(...a); };
+    window.__taps = []; ["pointerdown", "pointerup", "touchend", "click"].forEach(k => window.addEventListener(k, e => { window.__taps.push(k + (e.pointerType ? ":" + e.pointerType : "") + (e.detail != null ? " d" + e.detail : "")); if (window.__taps.length > 60) window.__taps.shift(); }, true));
+    window.__fbSend = j => { const x = new XMLHttpRequest(); x.open("POST", "/__send", true); x.send(j); };
+    setInterval(() => { fetch("/__poll").then(r => r.json()).then(l => l.forEach(j => window.__fbApply && window.__fbApply(j))).catch(() => {}); }, 60);`; first = false;
+    return fs.readFileSync(path.join(root, "index.html"), "utf8").replace(/<script src="https:\/\/www\.gstatic\.com\/firebasejs\/[^"]*app-compat\.js"><\/script>/, () => "<script>" + here("fakefb.js") + "</script>").replace(/<script src="https:\/\/www\.gstatic\.com\/firebasejs[^>]*><\/script>/g, "").replace("<head>", () => "<head><script>" + (s + "\n" + here("inpage.js")).replace(/<\/script/g, "<\\/script") + "</script>"); };
+  const srv = http.createServer((q, r) => { const u = q.url.split("?")[0];
+    if (u === "/__poll") { r.writeHead(200, { "content-type": "application/json" }); return r.end(JSON.stringify(toPhone.splice(0))); }
+    if (u === "/__send") { let b = ""; q.on("data", d => { b += d; }); q.on("end", () => { r.end("ok"); D.pages.forEach(p => { if (!p.phone) try { p.w.__fbApply(b); } catch (_) {} }); }); return; }
+    if (u === "/") { r.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" }); return r.end(page0()); }
+    const f = path.join(root, decodeURIComponent(u)), T = { ".js": "text/javascript", ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml" };
+    fs.readFile(f, (e, b) => { if (e || !f.startsWith(root)) { r.writeHead(404); r.end(); } else { r.writeHead(200, { "content-type": T[path.extname(f)] || "application/octet-stream" }); r.end(b); } }); }).listen(0);
+  await new Promise(r => srv.once("listening", r)); const base = `http://localhost:${srv.address().port}/`;
+  if (!ses) { const v = await wd("POST", "/session", { capabilities: { alwaysMatch: { browserName: "Safari", platformName: "iOS", "safari:useSimulator": true, "safari:deviceType": "iPhone", ...(process.env.UDID ? { "safari:deviceUDID": process.env.UDID } : {}) } } }); ses = "/session/" + v.sessionId; console.log("iPhone: " + JSON.stringify(v.capabilities).slice(0, 400)); }
+  const js = (fn, ...a) => wd("POST", ses + "/execute/sync", { script: `return (${fn})(...arguments)`, args: a });
+  async function open(name, o = {}) {
+    if (name !== ON) return rest(name, o);
+    const { user, url = "https://swimmeet.studio/", store = {} } = o; cur = { user, store }; first = true; toPhone.length = 0;
+    const page = { name, phone: true, sayNo: false, w: { close() {}, __fbApply: j => toPhone.push(j) } };
+    const wait = async (fn, what, ms = 12000) => { const end = Date.now() + ms; let last; for (;;) { const v = await fn().catch(e => { last = e; return null; }); if (v) return v; if (Date.now() > end) throw new Error(`${name} (iPhone): ${what} didn't show.\n  Screen: ${String(await js(() => window.__t.text()).catch(e => e.message)).slice(0, 600)}\n  Buttons: ${String(await js(() => window.__t.buttons().join(" | ")).catch(() => "")).slice(0, 700)}${last ? "\n  " + last.message.slice(0, 200) : ""}`); await sleep(40); } };
+    const ready = () => wait(() => js(() => !!(window.firebase && window.__t && document.querySelector("#root button"))), "the app", 60000);
+    const find = (t, o) => wait(() => js((a, b, c) => window.__t.press(a, b, c), t, o.nth || 0, o.within || null), `"${t}"`, o.ms);
+    const rect = id => js(id => { const e = document.querySelector(`[data-t="${id}"]`), fix = (() => { for (let x = e; x; x = x.parentElement) if (getComputedStyle(x).position === "fixed") return true; })(); let r = e.getBoundingClientRect(); if (!fix && (r.top < 0 || r.bottom > innerHeight - 200)) { e.scrollIntoView({ block: "center" }); r = e.getBoundingClientRect(); } return { x: r.left, y: r.top, width: r.width, height: r.height }; }, id);
+    const touch = async (x, y, times = 1) => { const a = [{ type: "pointerMove", duration: 0, x: Math.round(x), y: Math.round(y), origin: "viewport" }]; for (let i = 0; i < times; i++) a.push({ type: "pointerDown", button: 0 }, { type: "pause", duration: 40 }, { type: "pointerUp", button: 0 }, { type: "pause", duration: 60 }); await wd("POST", ses + "/actions", { actions: [{ type: "pointer", id: "finger", parameters: { pointerType: "touch" }, actions: a }] }); };
+    await wd("POST", ses + "/url", { url: base + (url.split("swimmeet.studio/")[1] || "") }); await ready(); D.pages.push(page);
+    let n = 0; const say = () => js(v => { window.__sayNo = v; }, !!page.sayNo);
+    return Object.assign(page, { touch,
+      tap: async (t, o = {}) => { await say(); const b = await rect(await find(t, o)); await touch(b.x + b.width * (o.x == null ? 0.5 : o.x), b.y + b.height * (o.y == null ? 0.5 : o.y), o.times || 1); await sleep(o.wait || 90); },
+      press: async (t, o = {}) => page.tap(t, { x: [0.5, 0.2, 0.8][n++ % 3], ...o }),
+      box: async (t, o = {}) => rect(await find(t, o)),
+      type: async (f, v, o = {}) => { const id = await wait(() => js((a, b) => window.__t.field(a, b), f, o.nth || 0), `box "${f}"`); await js((id, v, enter, stay) => { const e = document.querySelector(`[data-t="${id}"]`), P = e.tagName === "SELECT" ? HTMLSelectElement : e.tagName === "TEXTAREA" ? HTMLTextAreaElement : HTMLInputElement; e.focus(); if (e.tagName === "SELECT") { const op = [...e.options].find(x => x.value === v || x.textContent.trim() === v || x.textContent.includes(v)); v = op ? op.value : v; }
+        Object.getOwnPropertyDescriptor(P.prototype, "value").set.call(e, v); ["input", "change"].forEach(k => e.dispatchEvent(new Event(k, { bubbles: true }))); if (enter) e.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); if (!stay) e.blur(); }, id, v, !!o.enter, !!o.stay); await sleep(60); },
+      see: (t, ms) => wait(() => js((src, fl, s) => { const x = window.__t.text(); return s ? x.includes(s) : new RegExp(src, fl).test(x); }, t instanceof RegExp ? t.source : null, t instanceof RegExp ? t.flags : null, t instanceof RegExp ? null : t), `"${t}"`, ms),
+      text: () => js(() => window.__t.text()), buttons: () => js(() => window.__t.buttons()), fields: () => js(() => window.__t.fields()), eval: f => wd("POST", ses + "/execute/sync", { script: `return (${f})()`, args: [] }),
+      db: async p => { const t = JSON.parse(await js(() => window.__fbDump())); return p.split("/").reduce((o, k) => o == null ? o : o[k], t); },
+      dialogs: () => js(() => window.__dialogs), denied: () => js(() => window.__fbErrors), taps: () => js(() => window.__taps),
+      reload: async () => { D.db.json = await js(() => window.__fbDump()); await errs(); await wd("POST", ses + "/refresh", {}); await sleep(300); await ready(); return page; },
+      close: async () => { D.pages.splice(D.pages.indexOf(page), 1); await wd("POST", ses + "/url", { url: "about:blank" }); }, wide: () => js(() => window.__t.wide()),
+      shot: async f => { await sleep(150); fs.writeFileSync(f + "-iphone.png", Buffer.from(await wd("GET", ses + "/screenshot"), "base64")); } });
+  }
+  const errs = async () => { for (const e of await js(() => window.__errs || []).catch(() => [])) if (!/Load failed|Failed to load/.test(e)) D.errors.push(ON + " (iPhone): " + e); };
+  return { ...D, open, last: async f => { if (f) fs.writeFileSync(f + "-iphone.png", Buffer.from(await wd("GET", ses + "/screenshot").catch(() => ""), "base64")); },
+    finish: errs, done: async () => { await wd("POST", ses + "/url", { url: "about:blank" }).catch(() => {}); await D.done(); srv.close(); srv.closeAllConnections && srv.closeAllConnections(); } };
+};
+module.exports.quit = async () => { if (ses) await wd("DELETE", ses).catch(() => {}); };

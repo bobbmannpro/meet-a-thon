@@ -4,7 +4,7 @@
 // and coaches can write only where the database rules let them.
 (() => {
   const now = () => Date.now();
-  const user = window.__user ? { updateProfile: () => Promise.resolve(), ...window.__user } : null;   // who is signed in on this page
+  const user = window.__user ? { updateProfile: () => Promise.resolve(), sendEmailVerification: () => Promise.resolve(), reload: () => Promise.resolve(), getIdToken: () => Promise.resolve("t"), ...window.__user } : null;   // who is signed in on this page
   let tree = JSON.parse(window.__db || "{}");
   const subs = [];                                            // { path, fn }
   const parts = p => String(p || "").split("/").filter(Boolean);

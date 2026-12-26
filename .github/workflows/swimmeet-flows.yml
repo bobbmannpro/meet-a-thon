@@ -34,9 +34,9 @@ jobs:
           # "fingers": every press in every flow is a finger tap. "wander": taps at random. Six at a time: twelve Chromes at once are too slow to open their first page on this machine. 412 is a big phone: the race screen only.
           case "${{ matrix.width }}" in
             412) sets=("slim relay race red helper") ;;
-            fingers) sets=("slim taps day alone relay race" "coach twice devices meets signal screens" "red helper trouble") ;;
+            fingers) sets=("slim taps day alone relay race" "coach twice devices meets signal screens" "red helper trouble sound lane") ;;
             wander) sets=("wander1 wander2 wander3" "wander4 wander5 wander6") ;;
-            *) sets=("slim taps day alone relay race" "coach twice devices meets signal screens" "red helper trouble") ;;
+            *) sets=("slim taps day alone relay race" "coach twice devices meets signal screens" "red helper trouble sound lane") ;;
           esac
           W="--width ${{ matrix.width }}"; [ "${{ matrix.width }}" = fingers ] && W="--width 390 --fingers 1"; [ "${{ matrix.width }}" = wander ] && W="--width 390"
           for set in "${sets[@]}"; do pids=""
