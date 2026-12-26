@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-25: Slim rows on the race screen
+
+Test copy only, on the branch claude/slim-rows. Not live until Bobby says so. His pick from two drawings: "Build 1".
+
+- On a phone, from START until the next heat comes up, the race screen is one line for the heat, Reset and the clock, then one slim row per lane, then who swims next.
+- Six lanes and the next heat fit above the big button at 360 wide, with no scrolling. The places show as each swimmer finishes.
+- The logo row, Heats, Scratch, Relays, Combine and the live code step aside while a heat swims. They come back with the next heat.
+- The red "no tap yet" lane keeps a DQ, behind its pencil.
+- Tap a time to fix it, as before. The word "fix" is gone from the slim row.
+- Computers and tablets look the same as before.
+
+**Tests:** new flow "slim": six lanes at 360 and 412 wide, no lane moves from the first finish to the last.
+
 ## 2026-12-25: the flow of a meet, heat by heat
 
 Live on swimmeet.studio Dec 25, 2026, on Bobby's yes. Asked for: "The flow of the meet doesn't work well. There's a few bugs."

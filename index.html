@@ -12320,11 +12320,11 @@ ${html}</body></html>`);
                               const place = placeOf[sw.lane];
                               return (
                                 <div key={sw.lane} data-lane={sw.lane} style={{ background: miss ? "#FDE7EA" : "#FFFFFF", border: `2px solid ${miss ? TM.live : swimHostClickerDetecting === sw.lane ? "#8A5A00" : "#BFD0DD"}`,
-                                  borderRadius: 10, padding: swimSlim ? "6px 9px" : "8px 10px", marginBottom: 6, opacity: sw.scratch ? 0.55 : 1 }}>
-                                  <div style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 48 }}>
+                                  borderRadius: 10, padding: swimSlim ? "6px 7px" : "8px 10px", marginBottom: 6, opacity: sw.scratch ? 0.55 : 1 }}>
+                                  <div style={{ display: "flex", alignItems: "center", gap: swimSlim ? 7 : 10, minHeight: 48 }}>
                                     <div style={{ width: 36, height: 36, minWidth: 36, borderRadius: "50%", background: "#0A1626", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900, fontSize: 18 }}>{sw.lane}</div>
                                     <div style={{ flex: 1, minWidth: 0 }}>
-                                      <div style={{ fontSize: 17, fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textDecoration: sw.scratch ? "line-through" : "none", color: isDq ? TM.live : "#0A1626" }}>{sw.name}</div>
+                                      <div style={{ fontSize: swimSlim ? 16 : 17, fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textDecoration: sw.scratch ? "line-through" : "none", color: isDq ? TM.live : "#0A1626" }}>{sw.name}</div>
                                       {(!swimSlim || miss) && <div style={{ fontSize: 13, color: "#34465A", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                                         {miss ? <span style={{ fontWeight: 900, color: TM.live }}>⚠ no tap yet</span> : [sw.team, sw.age ? `${sw.age}` : "", sw.seedTime && sw.seedTime !== "NT" ? `seed ${sw.seedTime}` : ""].filter(Boolean).join(" · ")}
                                         {miss ? null : sw.fromEvent && swimMeet.events.some(o => o.mergedInto === activeEv.eventNum) && (() => { const fe = swimMeet.events.find(o => o.eventNum === sw.fromEvent); return fe ? <span style={{ fontWeight: 800, color: TM.swim }}> · Ev {evLabel(fe)} {fe.ageGroup}</span> : null; })()}
@@ -12355,13 +12355,13 @@ ${html}</body></html>`);
                                       ) : null
                                     ) : tOn && !miss ? (
                                       <button onPointerDown={e => tapFinish(sw, e)} onClick={e => { if (e.detail === 0) tapFinish(sw, e); }} aria-label={`Finish lane ${sw.lane} from here`}
-                                        style={{ minWidth: 104, height: 48, borderRadius: 8, cursor: "pointer", touchAction: "manipulation", background: "#EAF3F8", color: "#34465A", border: "2px solid #BFD0DD", lineHeight: 1.15 }}>
+                                        style={{ minWidth: swimSlim ? 98 : 104, height: 48, borderRadius: 8, padding: "0 4px", cursor: "pointer", touchAction: "manipulation", background: "#EAF3F8", color: "#34465A", border: "2px solid #BFD0DD", lineHeight: 1.15 }}>
                                         <span style={{ display: "block", fontSize: 12, fontWeight: 700 }}>📱 on the phone</span><span style={{ display: "block", fontSize: 15, fontWeight: 900, letterSpacing: 0.5 }}>FINISH</span></button>
                                     ) : (<>
                                       {miss && <button onClick={() => openFix(sw.lane)} aria-expanded={swimFixLane === sw.lane} aria-label={`Lane ${sw.lane}: type a time, or no swimmer`}
                                         style={{ width: 44, height: 48, flex: "none", padding: 0, borderRadius: 8, cursor: "pointer", border: `2px solid ${TM.live}`, background: swimFixLane === sw.lane ? "#FFF3D6" : "#FFFFFF", color: TM.live, display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name="pencil" size={20} /></button>}
                                       <button onPointerDown={e => tapFinish(sw, e)} onClick={e => { if (e.detail === 0) tapFinish(sw, e); }}
-                                        style={{ minWidth: 104, height: 48, borderRadius: 8, fontSize: 17, fontWeight: 900, letterSpacing: 1, cursor: "pointer", touchAction: "manipulation",
+                                        style={{ minWidth: swimSlim ? 98 : 104, height: 48, borderRadius: 8, padding: 0, fontSize: 17, fontWeight: 900, letterSpacing: swimSlim ? 0.5 : 1, cursor: "pointer", touchAction: "manipulation",
                                           background: miss ? TM.live : "#FFFFFF", color: miss ? "#FFFFFF" : "#0A64B0", border: `3px solid ${miss ? TM.live : "#0A64B0"}` }}>FINISH</button>
                                     </>)}
                                     {(swimClockStarted || swimReview) && !sw.scratch && !miss && <button onClick={() => toggleDq(activeEv.eventNum, activeHt.heatNum, sw.lane)} aria-pressed={!!isDq} style={smallBtn(isDq, TM.live)}>DQ</button>}

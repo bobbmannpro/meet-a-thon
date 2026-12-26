@@ -29,6 +29,8 @@ async function lanePhone(D, code, lane) {
 const spectator = (D, code) => D.open("spectator", { user: person("spec1", "Sam Spec"), url: SITE + "?meet=" + code });
 const meetOf = async p => { const list = await p.db("users/" + HOST.uid + "/swimMeets"); return list && (list[0] || Object.values(list)[0]); };
 const heatLane = (m, ev, lane) => { const vals = x => x ? Object.values(x) : []; return vals(vals(vals(m.events)[ev - 1].heats)[0].lanes).find(l => l.lane === lane); };
+// Every lane is in: the clock says so on a computer, the Wait button says so on a phone.
+const STOPPED = /stopped|✋ Wait/;
 
 exports.relay = async ({ D, A, check, shot }) => {
   seedDb(D); const p = await openHost(D); await setUpMeet(D, A, p); await shot(p, "host-heats");
@@ -41,7 +43,7 @@ exports.relay = async ({ D, A, check, shot }) => {
   await t4.press("STOP"); await t4.see(/FINISH RECORDED/); await p.see(/Waiting for 1 lane/);
   await t4.press("/Tapped by mistake/"); await p.see(/Waiting for 2 lanes/); check("undo on the lane phone reaches the host", true);
   await t4.press("/Put.*back/"); await p.see(/Waiting for 1 lane/); check("the time can be put back", true); await shot(t4, "lane-finished");
-  await t5.press("STOP"); await p.see(/stopped/); await sp.see(/:0\d\.\d\d.*RAYS A.*:0\d\.\d\d/); await shot(sp, "spectator-relay"); await shot(p, "host-finished");
+  await t5.press("STOP"); await p.see(STOPPED); await sp.see(/:0\d\.\d\d.*RAYS A.*:0\d\.\d\d/); await shot(sp, "spectator-relay"); await shot(p, "host-finished");
   await p.press("DQ", { nth: 1 }); await sp.see(/RAYS A.*DQ/); check("a DQ shows for spectators", true);
   await p.press("DQ", { nth: 1 }); await D.sleep(300);
   await p.press("/^Wait|✋ Wait/"); await p.press("Results"); await D.sleep(300); await shot(p, "host-results");
@@ -63,7 +65,7 @@ exports.race = async ({ D, A, check, shot }) => {
   await p.press("▶ START"); await t4.see(/Race in progress/); await D.sleep(2300); await t4.press("STOP"); await p.see(/Waiting for 2 lanes/);
   // The host's page reloads in the middle of the heat.
   p = await p.reload(); await p.see(/Waiting for 2 lanes/); check("after a reload the heat is still running, with the finish that was in", true); await shot(p, "host-back-in-the-race");
-  await p.press("FINISH", { nth: 0 }); await D.sleep(150); await p.press("FINISH", { nth: 0 }); await p.see(/stopped/);
+  await p.press("FINISH", { nth: 0 }); await D.sleep(150); await p.press("FINISH", { nth: 0 }); await p.see(STOPPED);
   // A lane button bounces after the finish is in: the time stays.
   const had = await p.db("swimLive/" + code + "/results"); await p.eval('() => { ["4", "5", "3"].forEach(key => window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }))); }'); await D.sleep(150);
   check("a lane button pressed again never changes a time that is in", JSON.stringify(await p.db("swimLive/" + code + "/results")) === JSON.stringify(had));
@@ -110,7 +112,7 @@ exports.coach = async ({ D, A, check, shot }) => {
   await p.see(/Coach wants to add a swimmer/); await shot(p, "host-late-add"); await p.press("Add Emma Reef"); await c.see(/Added\. Check the program/); check("the host's yes reaches the coach", true); await D.sleep(400);
   await p.press("/Heat 1 . 3 swimmers/"); await p.press("▶ START"); await D.sleep(2200); const n = ((await p.buttons()).filter(x => x === "FINISH")).length;
   for (let i = 0; i < n; i++) { await p.press("FINISH", { nth: 0 }); await D.sleep(120); }
-  await p.see(/stopped/); await p.press("/^✋ Wait|^Wait/").catch(() => {}); await p.press("Results"); await p.press("/^Send|Send results/"); await D.sleep(2000); await shot(p, "host-results-sent");
+  await p.see(STOPPED); await p.press("/^✋ Wait|^Wait/").catch(() => {}); await p.press("Results"); await p.press("/^Send|Send results/"); await D.sleep(2000); await shot(p, "host-results-sent");
   await c.press("Meets"); await D.sleep(300); await c.press("See results"); await c.see(/Results sent/); await shot(c, "coach-results");
   await c.press("Hy-Tek file"); await D.sleep(300); const cl2 = await c.saved();
   check("the coach's Team Manager file has their swimmers with the right birthdays", cl2 && /^D0/m.test(cl2) && new Set(cl2.match(/Lee, Sam.*?(01022015|08092014)/g)).size === Math.min(2, new Set(cl2.match(/^D0.*Lee, Sam.*$/gm)).size), (cl2 || "no file").slice(0, 600));
@@ -159,7 +161,7 @@ exports.signal = async ({ D, A, check, shot }) => {
 exports.meets = async ({ D, A, check, shot }) => {
   seedDb(D); const p = await openHost(D); await setUpMeet(D, A, p); await D.sleep(300);
   const q = await D.open("host phone", { user: HOST, url: SITE, store: { "tm-role": "host" } }); await q.press("Load"); await D.sleep(300);
-  await p.press("/Heat 1 . 3 swimmers/"); await p.press("▶ START"); await D.sleep(2200); for (let i = 0; i < 3; i++) { await p.press("FINISH", { nth: 0 }); await D.sleep(120); } await p.see(/stopped/); await D.sleep(1900);
+  await p.press("/Heat 1 . 3 swimmers/"); await p.press("▶ START"); await D.sleep(2200); for (let i = 0; i < 3; i++) { await p.press("FINISH", { nth: 0 }); await D.sleep(120); } await p.see(STOPPED); await D.sleep(1900);
   const times = async () => Object.values((await meetOf(p)).events).flatMap(ev => Object.values(ev.heats || {}).flatMap(h => Object.values(h.lanes || {}))).filter(l => l.finalMs != null).length;
   check("three times are saved", await times() === 3, await times());
   await q.eval('() => { window.dispatchEvent(new Event("pagehide")); }'); await D.sleep(200); check("the phone going to sleep leaves the times alone", await times() === 3, await times());
@@ -218,6 +220,7 @@ exports.slim = async ({ D, A, check, shot }) => {
   for (const i of [1, 1]) await p.tap("FINISH", { nth: i }); await shot(p, "two-in"); await p.see(/no tap yet/); await D.sleep(150); const b = await tops(); check("no lane moves from the first finish to the red lanes", JSON.stringify(a.lanes) === JSON.stringify(b.lanes), JSON.stringify([a.lanes, b.lanes])); await shot(p, "red-lanes");
   await p.press("/^Lane 6: type a time/"); await shot(p, "pencil"); await p.press("DQ lane 6"); check("a red lane can still get a DQ", /DQ/.test(await p.text())); while ((await p.buttons()).includes("FINISH")) { const n = (await p.buttons()).filter(x => x === "FINISH").length; if (n < 2) break; await p.tap("FINISH", { nth: 0 }); }
   await p.see(/ in \d/); await shot(p, "all-in"); await toHeat(D, p, "2/1"); await D.sleep(200); check("the top of the screen is back for the next heat", /Combine/.test(await p.text()) && /▶ START/.test(await p.text())); await shot(p, "next-heat");
+  await D.sleep(700); await p.press("▶ START"); await D.sleep(2100); await p.eval("() => { const now = Date.now; Date.now = () => now.call(Date) + 63000; }"); await p.press("FINISH", { nth: 1 }); await D.sleep(150); check("a clock past a minute still leaves the lanes where they were", phone ? JSON.stringify((await tops()).lanes) === JSON.stringify(a.lanes) : true, JSON.stringify((await tops()).lanes)); await shot(p, "past-a-minute");
 };
 
 // The whole sample meet, 16 events, the way a host runs one: five lane phones and a spectator, a scratch, a no-show, a DQ
@@ -246,5 +249,5 @@ exports.day = async ({ D, check, shot }) => {
 // Not live: the page closes in the middle of a heat, on a phone low on memory, and opens again.
 exports.alone = async ({ D, A, check }) => {
   seedDb(D); let p = await openHost(D); await setUpMeet(D, A, p); await p.press("/Heat 1 . 3 swimmers/"); await p.press("▶ START"); await D.sleep(2200); await p.press("FINISH", { nth: 0 }); await D.sleep(300);
-  p = await p.reload(); await p.see(/Waiting for 2 lanes/); check("a heat that isn't live comes back after a reload, with its clock and its finish", /fix/.test(await p.text())); for (let i = 0; i < 2; i++) { await p.press("FINISH", { nth: 0 }); await D.sleep(80); } await p.see(/Heat 2 of/); check("and goes on to the next heat", true);
+  p = await p.reload(); await p.see(/Waiting for 2 lanes/); check("a heat that isn't live comes back after a reload, with its clock and its finish", /:0\d\.\d\d/.test(await p.text()) && (await p.buttons()).filter(x => x === "FINISH").length === 2); for (let i = 0; i < 2; i++) { await p.press("FINISH", { nth: 0 }); await D.sleep(80); } await p.see(/Heat 2 of/); check("and goes on to the next heat", true);
 };

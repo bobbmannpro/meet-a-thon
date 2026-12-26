@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        width: [360, 1440]
+        width: [360, 412, 1440]
     steps:
       - uses: actions/checkout@v4
       - name: File and meet checks
@@ -31,8 +31,12 @@ jobs:
       - name: Run the meet
         run: |
           mkdir -p shots; code=0
-          for f in slim taps day alone relay race coach twice devices meets signal screens; do node tests/flow/run.js chrome "$RUNNER_TEMP/pw" $f --width ${{ matrix.width }} --shots shots > shots/$f.txt 2>&1 & pids="$pids $!"; done
-          for p in $pids; do wait $p || code=1; done
+          # Six at a time: twelve Chromes at once are too slow to open their first page on this machine. 412 is a big phone: the race screen only.
+          if [ ${{ matrix.width }} = 412 ]; then sets=("slim relay race"); else sets=("slim taps day alone relay race" "coach twice devices meets signal screens"); fi
+          for set in "${sets[@]}"; do pids=""
+            for f in $set; do node tests/flow/run.js chrome "$RUNNER_TEMP/pw" $f --width ${{ matrix.width }} --shots shots > shots/$f.txt 2>&1 & pids="$pids $!"; done
+            for p in $pids; do wait $p || code=1; done
+          done
           cat shots/*.txt; exit $code
       - uses: actions/upload-artifact@v4
         if: always()
