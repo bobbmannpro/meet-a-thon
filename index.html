@@ -140,6 +140,8 @@
       button, input, select, textarea { font-family: inherit; }
       /* Every control is a >=46px target — this is used with wet hands. */
       button { min-height: 46px; font-weight: 800; }
+      /* A slow press on an iPhone selected the words on the button (blue, with handles) and the tap was lost. */
+      button, [role="button"], summary { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
       input, select, textarea { min-height: 46px; font-size: 16px; font-weight: 600;
                                 color: var(--tm-ink); background-color: #FFFFFF; border-radius: 6px; }
       input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="search"],
