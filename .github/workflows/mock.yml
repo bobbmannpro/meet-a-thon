@@ -1,0 +1,16 @@
+name: Mock pictures
+on: { push: { branches: ['claude/meet-flow-mockups'] } }
+permissions: { contents: read }
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y > /dev/null && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-audit --no-fund playwright-core@1.55.0
+          cat > s.js <<'J'
+          const { chromium } = require("playwright-core"), fs = require("fs"), w = process.env.GITHUB_WORKSPACE + "/tests/mock/";
+          (async () => { const b = await chromium.launch({ channel: "chrome" }); fs.mkdirSync("out"); for (const f of fs.readdirSync(w)) { const p = await b.newPage({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2 }); await p.goto("file://" + w + f); await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(400); await p.screenshot({ path: "out/" + f + ".jpg", type: "jpeg", quality: 85 }); } await b.close(); })();
+          J
+          node s.js && tar czf - -C out . | base64 -w 2000 | sed 's/^/SHOTS /'
