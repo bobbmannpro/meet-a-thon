@@ -39,7 +39,8 @@ module.exports = async function make(root, modules) {
       text: async () => w.__t.text(), buttons: async () => w.__t.buttons(), fields: async () => w.__t.fields(), eval: async f => w.eval("(" + f + ")()"),
       db: async p => { const t = JSON.parse(w.__fbDump()); return p.split("/").reduce((o, k) => o == null ? o : o[k], t); },
       saved: async () => w.__lastBlob ? await w.__lastBlob.text() : null, dialogs: async () => w.__dialogs, denied: async () => w.__fbErrors,
-      reload: async () => { w.dispatchEvent(new w.Event("pagehide")); await sleep(20); const s = {}; for (let i = 0; i < w.localStorage.length; i++) s[w.localStorage.key(i)] = w.localStorage.getItem(w.localStorage.key(i)); pages.splice(pages.indexOf(page), 1); await sleep(10); db.json = w.__fbDump(); w.close(); return open(name, { user, url, store: s }); },
+      reload: async () => { w.dispatchEvent(new w.Event("pagehide")); await sleep(20); const s = {}; for (let i = 0; i < w.localStorage.length; i++) s[w.localStorage.key(i)] = w.localStorage.getItem(w.localStorage.key(i)); pages.splice(pages.indexOf(page), 1); await sleep(10); db.json = w.__fbDump(); const at = w.location.href; w.close(); return open(name, { user, url: at, store: s }); },
+      die: async () => { pages.splice(pages.indexOf(page), 1); w.close(); },
       close: async () => { pages.splice(pages.indexOf(page), 1); w.close(); }, shot: async () => {}, wide: async () => null });
   }
   return { open, errors, db, sleep, done: async () => { pages.forEach(p => p.w.close()); } };

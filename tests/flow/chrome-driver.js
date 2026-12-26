@@ -1,12 +1,12 @@
 // Runs the flows in real Chrome (GitHub Actions has it installed): node tests/flow/run.js chrome <folder with playwright-core>
 const fs = require("fs"), path = require("path"), http = require("http"), { createRequire } = require("module");
-module.exports = async function make(root, modules, { width = 360 } = {}) {
+module.exports = async function make(root, modules, { width = 360, fingers = false } = {}) {
   const { chromium } = createRequire(path.resolve(modules, "x.js"))("playwright-core");
   const here = n => fs.readFileSync(path.join(__dirname, n), "utf8"), TYPES = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".mp4": "video/mp4", ".ico": "image/x-icon" };
   const srv = http.createServer((q, r) => { const f = path.join(root, decodeURIComponent(q.url.split("?")[0]).replace(/\/$/, "/index.html")); fs.readFile(f, (e, b) => { if (e || !f.startsWith(root)) { r.writeHead(404); r.end(); } else { r.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream" }); r.end(b); } }); }).listen(0);
   await new Promise(r => srv.once("listening", r)); const base = `http://localhost:${srv.address().port}/`;
   const browser = await chromium.launch({ channel: "chrome", args: ["--autoplay-policy=no-user-gesture-required"] });
-  const pages = [], errors = [], db = { json: "{}" }, sleep = ms => new Promise(r => setTimeout(r, ms)), phone = width < 700;
+  const pages = [], errors = [], db = { json: "{}" }, sleep = ms => new Promise(r => setTimeout(r, ms)), phone = width < 700, audit = new Set(); let nTap = 0;
   async function open(name, { user, url = "https://swimmeet.studio/", store = {} } = {}) {
     const small = phone || /^lane|^spectator/.test(name), ctx = await browser.newContext({ viewport: small ? { width: phone ? width : 390, height: 780 } : { width, height: 900 }, deviceScaleFactor: small ? 2 : 1, isMobile: small, hasTouch: small, timezoneId: "America/Chicago", permissions: ["clipboard-read", "clipboard-write"] });
     const pg = await ctx.newPage(), page = { name, pg };
@@ -28,7 +28,8 @@ module.exports = async function make(root, modules, { width = 360 } = {}) {
     await wait(() => pg.evaluate(() => !!(window.firebase && document.querySelector("#root button"))), "the app", 40000);
     const at = id => pg.locator(`[data-t="${id}"]`);
     return Object.assign(page, {
-      press: async (t, o = {}) => { const id = await wait(() => pg.evaluate(([a, b, c]) => window.__t.press(a, b, c), [t, o.nth || 0, o.within || null]), `"${t}"`, o.ms); await at(id).click({ timeout: 6000 }); await sleep(o.wait || 90); },
+      press: async (t, o = {}) => { if (fingers && small) { await page.tap(t, { x: [0.5, 0.2, 0.8][nTap++ % 3], ...o }); if (o.wait) await sleep(o.wait); (await pg.evaluate(() => window.__t.audit()).catch(() => [])).forEach(b => audit.add(name + ": " + b)); return; }
+        const id = await wait(() => pg.evaluate(([a, b, c]) => window.__t.press(a, b, c), [t, o.nth || 0, o.within || null]), `"${t}"`, o.ms); await at(id).click({ timeout: 6000 }); await sleep(o.wait || 90); },
       // A finger on the glass, x and y as parts of the button (0.85 = near its right side): the browser itself makes the press and the click that follows it.
       tap: async (t, o = {}) => { const id = await wait(() => pg.evaluate(([a, b, c]) => window.__t.press(a, b, c), [t, o.nth || 0, o.within || null]), `"${t}"`, o.ms), l = at(id);
         await l.evaluate(e => { const r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight - 200 && getComputedStyle(e.closest("[style*='position: fixed']") || e).position !== "fixed") e.scrollIntoView({ block: "center" }); }); const b = await l.boundingBox();
@@ -42,9 +43,11 @@ module.exports = async function make(root, modules, { width = 360 } = {}) {
       text: () => pg.evaluate(() => window.__t.text()), buttons: () => pg.evaluate(() => window.__t.buttons()), fields: () => pg.evaluate(() => window.__t.fields()),
       db: async p => { const t = JSON.parse(await pg.evaluate(() => window.__fbDump())); return p.split("/").reduce((o, k) => o == null ? o : o[k], t); },
       saved: async () => { await sleep(200); return blob; }, dialogs: async () => dialogs, eval: f => pg.evaluate("(" + f + ")()"), denied: () => pg.evaluate(() => window.__fbErrors),
+      touch: small ? (x, y) => pg.touchscreen.tap(x, y) : null,
+      die: async () => { pages.splice(pages.indexOf(page), 1); await ctx.close(); },   // battery gone
       reload: async () => { await pg.reload(); await wait(() => pg.evaluate(() => !!(window.firebase && document.querySelector("#root button"))), "the app", 40000); return page; },
       close: async () => { pages.splice(pages.indexOf(page), 1); await ctx.close(); }, wide: () => pg.evaluate(() => window.__t.wide()),
       shot: async f => { await pg.evaluate(() => document.fonts && document.fonts.ready).catch(() => {}); await sleep(150); await pg.screenshot({ path: f + ".jpg", type: "jpeg", quality: 72, animations: "disabled" }); } });
   }
-  return { open, errors, db, sleep, last: async f => { for (const p of pages) if (f) await p.pg.screenshot({ path: f + "-" + p.name.replace(/ /g, "") + ".jpg", type: "jpeg", quality: 60 }).catch(() => {}); }, done: async () => { await browser.close(); srv.close(); } };
+  return { open, errors, audit, db, sleep, last: async f => { for (const p of pages) if (f) await p.pg.screenshot({ path: f + "-" + p.name.replace(/ /g, "") + ".jpg", type: "jpeg", quality: 60 }).catch(() => {}); }, done: async () => { await browser.close(); srv.close(); } };
 };

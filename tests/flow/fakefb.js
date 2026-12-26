@@ -4,7 +4,7 @@
 // and coaches can write only where the database rules let them.
 (() => {
   const now = () => Date.now();
-  const user = window.__user || null;                       // who is signed in on this page
+  const user = window.__user ? { updateProfile: () => Promise.resolve(), ...window.__user } : null;   // who is signed in on this page
   let tree = JSON.parse(window.__db || "{}");
   const subs = [];                                            // { path, fn }
   const parts = p => String(p || "").split("/").filter(Boolean);
@@ -71,10 +71,22 @@
   };
   window.__fbErrors = [];
   const apply = (writes, remote) => { writes.forEach(([p, v]) => put(p, v === null ? undefined : v)); tell(writes.map(w => parts(w[0]).join("/"))); if (!remote && window.__fbSend) window.__fbSend(JSON.stringify(writes.map(([p, v]) => [p, v === undefined ? null : v]))); };
-  window.__fbApply = json => apply(JSON.parse(json), true);
+  window.__fbApply = json => { if (off) inbox.push(JSON.parse(json)); else apply(JSON.parse(json), true); };
   window.__fbDump = () => JSON.stringify(tree);
+  // No signal, the way Firebase does it: this page's own writes show at once and wait in line, nothing
+  // from the others comes in, and no write is answered until the signal is back.
+  let off = false; const line = [], inbox = [], waits = [], last = {};
+  window.__fbOffline = on => {
+    if (on === off) return; off = on;
+    if (on) { put(".info/connected", false); tell([".info/connected"]); return; }
+    inbox.splice(0).forEach(w => apply(w, true));
+    line.splice(0).forEach(([w, done]) => write(w).then(done, done)); waits.splice(0).forEach(f => f());
+    put(".info/connected", true); tell([".info/connected"]);
+  };
+  window.__fbGone = () => { const w = Object.keys(last).map(p => [p, null]); if (w.length && window.__fbSend) window.__fbSend(JSON.stringify(w)); };   // the server gives up on this page: its onDisconnect removes
   const write = writes => {
     writes.forEach(([p, v]) => { if (v !== null) check(v, p); });
+    if (off) { writes.forEach(([p, v]) => put(p, v === null ? undefined : clean(v))); tell(writes.map(w => parts(w[0]).join("/"))); return new Promise(done => line.push([writes, done])); }
     const no = writes.find(([p]) => denied(p, writes));
     if (no) { window.__fbErrors.push("PERMISSION_DENIED " + no[0]); return Promise.reject(Object.assign(new Error("PERMISSION_DENIED: Permission denied"), { code: "PERMISSION_DENIED" })); }
     apply(writes.map(([p, v]) => [p, v === null ? undefined : clean(v)]));
@@ -92,10 +104,11 @@
       push: v => { const c = ref(p + "/" + pushId()), done = v === undefined ? Promise.resolve() : c.set(v); c.then = (a, b) => done.then(() => a && a(ref(c.toString())), b); c.catch = f => done.catch(f); return c; },
       transaction: f => { const v = f(out(get(p))); if (v === undefined) return Promise.resolve({ committed: false, snapshot: snap(p, get(p)) }); return write([[p, v]]).then(() => ({ committed: true, snapshot: snap(p, get(p)) })); },
       once: (_, ok) => new Promise(res => { if (p.startsWith("swimLive")) { const left = +localStorage.getItem("test-no-answer") || 0; if (left) { localStorage.setItem("test-no-answer", String(left - 1)); return; } }   // no signal: no answer
-        setTimeout(() => { const s = snap(p, get(p)); if (ok) ok(s); res(s); }, p.startsWith("hostAccess") ? 300 : 5); }),
+        const go = () => { const s = snap(p, get(p)); if (ok) ok(s); res(s); }; if (off) { waits.push(go); return; }
+        setTimeout(() => { go(); }, p.startsWith("hostAccess") ? 300 : 5); }),
       on: (_, fn) => { const s = { path: p, fn, last: null }; subs.push(s); setTimeout(() => { if (!subs.includes(s)) return; const v = get(p); s.last = JSON.stringify(v); fn(snap(p, v)); }, p.startsWith("hostAccess") ? 300 : 3); return fn; },
       off: (_, fn) => { for (let i = subs.length - 1; i >= 0; i--) if (subs[i].path === p && (!fn || subs[i].fn === fn)) subs.splice(i, 1); },
-      onDisconnect: () => ({ set: () => Promise.resolve(), remove: () => Promise.resolve(), update: () => Promise.resolve(), cancel: () => Promise.resolve() }),
+      onDisconnect: () => ({ set: () => Promise.resolve(), remove: () => { last[p] = 1; return Promise.resolve(); }, update: () => Promise.resolve(), cancel: () => { delete last[p]; return Promise.resolve(); } }),
       orderByChild: () => r, orderByKey: () => r, limitToLast: () => r, limitToFirst: () => r, equalTo: () => r, startAt: () => r, endAt: () => r
     };
     return r;

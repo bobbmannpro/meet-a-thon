@@ -27,6 +27,18 @@
     text: () => full(document.getElementById("root") || document.body),
     buttons: () => [...document.querySelectorAll(PRESS)].filter(e => vis(e)).map(e => txt(e).slice(0, 60) + (e.disabled ? " (off)" : "")),
     fields: () => [...document.querySelectorAll("input,select,textarea")].filter(vis).map(e => (e.getAttribute("aria-label") || e.placeholder || e.type) + "=" + (e.value || "").slice(0, 30)),
+    // Buttons a finger can't hit: something lies over them wherever the page is scrolled, or they're tiny.
+    audit: () => {
+      const bad = [], y = window.scrollY, seen = window.__aud = window.__aud || {};
+      const hits = e => { const r = e.getBoundingClientRect(), pts = [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5]]; return pts.every(([a, b]) => { const h = document.elementFromPoint(r.left + r.width * a, r.top + r.height * b); return h && (e.contains(h) || h.contains(e) && !h.contains(document.getElementById("root")) && h.closest("button,a,label,[role=button]") === e || (h.closest("label") && h.closest("label").contains(e))); }); };
+      const inView = e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; };
+      const modal = [...document.querySelectorAll("div")].filter(e => { const s = getComputedStyle(e); return s.position === "fixed" && vis(e) && e.getBoundingClientRect().height > innerHeight * 0.9 && e.getBoundingClientRect().width > innerWidth * 0.9; }).pop();
+      [...(modal || document).querySelectorAll("button,a[href],[role=button],input[type=checkbox],select")].filter(e => !e.disabled && vis(e)).forEach(e => {
+        const r = e.getBoundingClientRect(), name = txt(e).slice(0, 40); if (!r.width || !r.height || seen[name]) return; seen[name] = 1;
+        if ((r.height < 30 || r.width < 30) && e.tagName !== "INPUT" && !(e.tagName === "A")) bad.push("small " + Math.round(r.width) + "x" + Math.round(r.height) + ": " + name);
+        if (inView(e) && hits(e)) return; e.scrollIntoView({ block: "center", inline: "center" }); if (inView(e) && !hits(e)) { const q = e.getBoundingClientRect(), h = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); bad.push("covered: " + name + " by " + (h ? h.tagName + " " + full(h).slice(0, 40) : "nothing")); } });
+      window.scrollTo(0, y); return bad;
+    },
     // Anything sticking out past the side of the screen.
     wide: () => { const w = document.documentElement.clientWidth; const inScroll = e => { for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) { const o = getComputedStyle(x).overflowX; if (o === "auto" || o === "scroll" || o === "hidden" || o === "clip") return true; } return false; };
       return { page: document.documentElement.scrollWidth, screen: w, who: [...document.querySelectorAll("#root *")].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > w + 1.5 && vis(e) && !inScroll(e); }).slice(0, 5).map(e => e.tagName + ":" + full(e).slice(0, 50) + "@" + Math.round(e.getBoundingClientRect().right)) }; }

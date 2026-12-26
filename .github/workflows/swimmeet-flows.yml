@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        width: [360, 412, 1440]
+        width: [360, 412, 1440, fingers, wander]
     steps:
       - uses: actions/checkout@v4
       - name: File and meet checks
@@ -31,10 +31,16 @@ jobs:
       - name: Run the meet
         run: |
           mkdir -p shots; code=0
-          # Six at a time: twelve Chromes at once are too slow to open their first page on this machine. 412 is a big phone: the race screen only.
-          if [ ${{ matrix.width }} = 412 ]; then sets=("slim relay race"); else sets=("slim taps day alone relay race" "coach twice devices meets signal screens"); fi
+          # "fingers": every press in every flow is a finger tap. "wander": taps at random. Six at a time: twelve Chromes at once are too slow to open their first page on this machine. 412 is a big phone: the race screen only.
+          case "${{ matrix.width }}" in
+            412) sets=("slim relay race red helper") ;;
+            fingers) sets=("slim taps day alone relay race" "coach twice devices meets signal screens" "red helper trouble") ;;
+            wander) sets=("wander1 wander2 wander3" "wander4 wander5 wander6") ;;
+            *) sets=("slim taps day alone relay race" "coach twice devices meets signal screens" "red helper trouble") ;;
+          esac
+          W="--width ${{ matrix.width }}"; [ "${{ matrix.width }}" = fingers ] && W="--width 390 --fingers 1"; [ "${{ matrix.width }}" = wander ] && W="--width 390"
           for set in "${sets[@]}"; do pids=""
-            for f in $set; do node tests/flow/run.js chrome "$RUNNER_TEMP/pw" $f --width ${{ matrix.width }} --shots shots > shots/$f.txt 2>&1 & pids="$pids $!"; done
+            for f in $set; do node tests/flow/run.js chrome "$RUNNER_TEMP/pw" $f $W --shots shots > shots/$f.txt 2>&1 & pids="$pids $!"; done
             for p in $pids; do wait $p || code=1; done
           done
           cat shots/*.txt; exit $code

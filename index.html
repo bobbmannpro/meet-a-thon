@@ -1488,9 +1488,18 @@
       function primeStartAudio() {
         try {
           if (!startAudio) startAudio = new (window.AudioContext || window.webkitAudioContext)();
-          if (startAudio.state === "suspended") startAudio.resume();
+          if (startAudio.state !== "running") startAudio.resume().catch(() => {});   // "interrupted" on an iPhone after a call or a locked screen
         } catch (_) {}
       }
+      // An iPhone opens the speaker only when a finger lifts, and START and the lane phones' beep don't wait for that.
+      // So on the race and lane screens every tap before the start opens it. On the race screen an iPhone's
+      // silent switch must not mute the start either.
+      const SWIM_SOUND = { on: false, start: false };
+      ["touchend", "click", "keydown"].forEach(k => window.addEventListener(k, () => {
+        if (!SWIM_SOUND.on) return;
+        try { if (SWIM_SOUND.start && navigator.audioSession && !(START_SOUNDS[startSoundChoice()] || {}).silent) navigator.audioSession.type = "playback"; } catch (_) {}
+        if (!startAudio || startAudio.state !== "running") primeStartAudio();
+      }, true));
       function sayTakeYourMarks() {
         primeStartAudio();
         try {
@@ -1542,10 +1551,8 @@
       }
 
       function playSwimBeep() {
-        try {
-          const ctx = new (window.AudioContext || window.webkitAudioContext)();
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
+        const beep = () => {
+          const ctx = startAudio, osc = ctx.createOscillator(), gain = ctx.createGain();
           osc.connect(gain);
           gain.connect(ctx.destination);
           osc.type = "sine";
@@ -1554,7 +1561,10 @@
           gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.2);
           osc.start(ctx.currentTime);
           osc.stop(ctx.currentTime + 1.2);
-        } catch(e) {}
+        };
+        // One speaker for the whole meet: a new one every heat runs out on an iPhone. Too late is worse than silent.
+        const at = Date.now(); primeStartAudio();
+        try { if (startAudio.state === "running") beep(); else startAudio.resume().then(() => { if (Date.now() - at < 400) beep(); }).catch(() => {}); } catch (e) {}
       }
 
       function generateSwimCode() {
@@ -8048,7 +8058,7 @@ ${html}</body></html>`);
         }, [swimLiveCode]);
         useTicker(!!swimLiveCode);
            // watch lights go grey on their own
-        const laneReady = lane => { const r = swimReadyLive && swimReadyLive[lane]; return !!(r && String(r.ev) === String(swimActiveEvent) && String(r.ht) === String(swimActiveHeat)); };
+        const laneReady = lane => { const r = swimReadyLive && swimReadyLive[lane]; return !!(r && timerOn(lane) && String(r.ev) === String(swimActiveEvent) && String(r.ht) === String(swimActiveHeat)); };
         const timerOn = lane => { const t = swimTimersLive[lane] || (Array.isArray(swimTimersLive) ? swimTimersLive[lane] : null); return !!(t && heartbeatFresh(t.at)); };
 
         // Lane timer state (all roles)
@@ -8350,18 +8360,21 @@ ${html}</body></html>`);
         }
         useTicker(view === "swimlane" && !!swimLaneSession);
 
-        // Lane timer: keep the phone's screen on while it's timing a lane.
+        // Keep the screen on while this phone times a lane, or runs the race screen: a phone that
+        // goes to sleep between heats is a phone to unlock with wet hands.
+        const awake = (view === "swimlane" && !!swimLaneSession) || (view === "swim" && swimView === "race" && !!swimActiveHeat);
+        useEffect(() => { SWIM_SOUND.on = view === "swimlane" || (view === "swim" && swimView === "race"); SWIM_SOUND.start = view === "swim"; }, [view, swimView]);
         useEffect(() => {
           const app = window.SwimmeetAndroid;
-          if (app && view === "swimlane" && swimLaneSession) { try { app.keepAwake(true); } catch (e) {} return () => { try { app.keepAwake(false); } catch (e) {} }; }
-          if (view !== "swimlane" || !swimLaneSession || !navigator.wakeLock) return;
+          if (app && awake) { try { app.keepAwake(true); } catch (e) {} return () => { try { app.keepAwake(false); } catch (e) {} }; }
+          if (!awake || !navigator.wakeLock) return;
           let lock = null, gone = false;
           const take = () => navigator.wakeLock.request("screen").then(l => { if (gone) l.release(); else lock = l; }).catch(() => {});
           take();
           const vis = () => { if (document.visibilityState === "visible") take(); };
           document.addEventListener("visibilitychange", vis);
           return () => { gone = true; document.removeEventListener("visibilitychange", vis); if (lock) lock.release().catch(() => {}); };
-        }, [view, !!swimLaneSession]);
+        }, [awake]);
 
         // Lane timer local clock driven by Firebase startedAt
         useEffect(() => {
@@ -9883,7 +9896,13 @@ ${html}</body></html>`);
           swimResumeRef.current = true;
           const lane = normCode(linkParams.get("lane") || ""), meet = normCode(linkParams.get("meet") || "");
           if (lane || meet) { try { history.replaceState(history.state, "", location.pathname); } catch (_) {} }
-          if (lane) { setSwimLaneCode(lane); return; }
+          if (lane) {
+            setSwimLaneCode(lane);
+            // The same link opened again on a phone that was timing this meet: back to its own lane.
+            let was = null; try { was = JSON.parse(localStorage.getItem("swim-lane-last") || "null"); } catch (_) {}
+            if (was && was.code === lane && Date.now() - (was.at || 0) < 12 * 3600e3) joinLaneTimer(was.code, was.lane, true);
+            return;
+          }
           if (meet) { setSwimWatchCode(meet); joinSwimWatchCode(meet); return; }
           const fresh = x => x && x.code && Date.now() - (x.at || 0) < 12 * 3600e3;
           let last = null;
@@ -9892,6 +9911,9 @@ ${html}</body></html>`);
             if (fresh(last)) joinLaneTimer(last.code, last.lane, true);
           } else if (effectiveRole === "spectator") {
             try { last = JSON.parse(localStorage.getItem("swim-watch-last") || "null"); } catch (_) {}
+            // A spectator who went on to time a lane comes back to the lane, not to watching.
+            let lane = null; try { lane = JSON.parse(localStorage.getItem("swim-lane-last") || "null"); } catch (_) {}
+            if (fresh(lane) && lane.at > ((last && last.at) || 0)) { setView("swimlane"); joinLaneTimer(lane.code, lane.lane, true); return; }
             if (fresh(last)) { setSwimWatchCode(last.code); joinSwimWatchCode(last.code, true); }
           }
         }, [authLoading, signedIn]);
@@ -12155,6 +12177,7 @@ ${html}</body></html>`);
                               return m;
                             })();
                             const PLACE_BG = { 1: "#E8B923", 2: "#B8BEC6", 3: "#C9773B" };
+                            const noSignal = !!swimLiveCode && !SERVER_CLOCK.connected;   // this phone can't hear the lane phones
                             const nReady = named.filter(l => laneReady(l.lane)).length;
                             const nPhone = named.filter(l => timerOn(l.lane)).length;
                             const nOn = Array.from({ length: swimMeet.lanes || 8 }, (_, i) => i + 1).filter(n => timerOn(n)).length;
@@ -12167,12 +12190,14 @@ ${html}</body></html>`);
                             const setLane = (lane, patch) => setSwimMeet(m => ({ ...m, events: m.events.map(ev => ev.eventNum !== activeEv.eventNum ? ev : { ...ev,
                               heats: ev.heats.map(h => h.heatNum !== activeHt.heatNum ? h : { ...h, lanes: h.lanes.map(s => s.lane !== lane ? s : { ...s, ...patch }) }) }) }));
                             const tapFinish = (sw, e) => { if (sw.scratch || sw.finalMs != null || swimAllIn) return;
-                              const at = eventEpoch(e); recordFinish(activeEv.eventNum, activeHt.heatNum, sw.lane, at);
+                              doneFix(sw.lane); const at = eventEpoch(e); recordFinish(activeEv.eventNum, activeHt.heatNum, sw.lane, at);
                               if (swimStartRef.current != null) swimHostLane(sw.lane, { finalMs: cutHundredth(Math.max(0, Math.round(at - swimStartRef.current))), undo: null, was: null }); };
-                            const openFix = lane => { const open = swimFixLane === lane; if (!open) holdAutoNext(); setSwimFixLane(open ? null : lane); };
+                            // Closed again with someone still in the water, or settled with FINISH or DQ: the next heat comes up by itself as usual.
+                            const doneFix = lane => { if (swimFixLane !== lane) return; if (!swimAllIn) swimHoldRef.current = false; setSwimFixLane(null); };
+                            const openFix = lane => { if (swimFixLane === lane) return doneFix(lane); holdAutoNext(); setSwimFixLane(lane); };
                             const roundBtn = (bg, fg, border) => ({ width: 56, minWidth: 56, height: 56, borderRadius: "50%", background: bg, color: fg, border: `2px solid ${border}`,
                               cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 0, padding: 0, fontWeight: 800 });
-                            const smallBtn = (on, color) => ({ minWidth: 48, height: 44, padding: "0 8px", borderRadius: 8, fontSize: 14, fontWeight: 800, cursor: "pointer",
+                            const smallBtn = (on, color) => ({ minWidth: 48, flex: "none", height: 44, padding: "0 8px", borderRadius: 8, fontSize: 14, fontWeight: 800, cursor: "pointer",
                               background: on ? color : "#FFFFFF", color: on ? "#FFFFFF" : "#34465A", border: `2px solid ${on ? color : "#BFD0DD"}` });
                             const nextLabel = !nextUp ? (swimUnseededNext(swimMeet, activeEv.eventNum) ? "Next event →" : "Finish the meet →") : nextUp.back ? `Back to event ${evLabel(nextUp.ev)} →` : nextUp.ev.eventNum === activeEv.eventNum ? "Next heat →" : "Next event →";
                             const bigBar = { width: "100%", minHeight: 76, borderRadius: 12, fontSize: 24, fontWeight: 900, letterSpacing: 1, cursor: "pointer", border: "none", color: "#FFFFFF" };
@@ -12237,6 +12262,7 @@ ${html}</body></html>`);
                                       📋 Copy
                                     </button>
                                     <button style={{ ...btnStyle("#D0021B", true), padding:"4px 10px", fontSize:14 }} onClick={() => {
+                                      if ((nOn > 0 || swimClockStarted) && !window.confirm(`Stop the live meet?${nOn ? ` ${nOn} lane phone${nOn === 1 ? "" : "s"} will be cut off.` : ""}`)) return;
                                       rtdb.ref(`swimLive/${swimLiveCode}`).remove().catch(console.error); unlistRace(swimLiveCode);
                                       // Not live any more: a reload must not bring the session back.
                                       persistSwimMeets(swimSavedMeets.map(m => m.code === swimLiveCode ? { ...m, live: false } : m));
@@ -12323,14 +12349,17 @@ ${html}</body></html>`);
                                   borderRadius: 10, padding: swimSlim ? "6px 7px" : "8px 10px", marginBottom: 6, opacity: sw.scratch ? 0.55 : 1 }}>
                                   <div style={{ display: "flex", alignItems: "center", gap: swimSlim ? 7 : 10, minHeight: 48 }}>
                                     <div style={{ width: 36, height: 36, minWidth: 36, borderRadius: "50%", background: "#0A1626", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900, fontSize: 18 }}>{sw.lane}</div>
-                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                    <div style={{ flex: 1, minWidth: 0, position: "relative" }}>
                                       <div style={{ fontSize: swimSlim ? 16 : 17, fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textDecoration: sw.scratch ? "line-through" : "none", color: isDq ? TM.live : "#0A1626" }}>{sw.name}</div>
                                       {(!swimSlim || miss) && <div style={{ fontSize: 13, color: "#34465A", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                                        {miss ? <span style={{ fontWeight: 900, color: TM.live }}>⚠ no tap yet</span> : [sw.team, sw.age ? `${sw.age}` : "", sw.seedTime && sw.seedTime !== "NT" ? `seed ${sw.seedTime}` : ""].filter(Boolean).join(" · ")}
+                                        {miss ? <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 900, color: TM.live }}><PdIcon name="pencil" size={12} />no tap yet</span> : [sw.team, sw.age ? `${sw.age}` : "", sw.seedTime && sw.seedTime !== "NT" ? `seed ${sw.seedTime}` : ""].filter(Boolean).join(" · ")}
                                         {miss ? null : sw.fromEvent && swimMeet.events.some(o => o.mergedInto === activeEv.eventNum) && (() => { const fe = swimMeet.events.find(o => o.eventNum === sw.fromEvent); return fe ? <span style={{ fontWeight: 800, color: TM.swim }}> · Ev {evLabel(fe)} {fe.ageGroup}</span> : null; })()}
                                       </div>}
                                       {swimSlim && !miss && (sw.legs || []).some(Boolean) && <div style={{ fontSize: 12, lineHeight: 1.15, fontWeight: 700, color: "#34465A", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{(sw.legs || []).map(l => l ? String(l.name).split(" ")[0] : "—").join(", ")}</div>}
                                       {!swimSlim && (sw.legs || []).some(Boolean) && <div style={{ fontSize: 12, color: "#34465A" }}>{(sw.legs || []).map((l, i) => l ? `${i + 1}. ${l.name}` : `${i + 1}. —`).join("  ")}</div>}
+                                      {/* A red lane: tap the name to type a time or mark no swimmer. It lies over the name, so FINISH and DQ stay where they were. */}
+                                      {miss && <button onClick={() => openFix(sw.lane)} aria-expanded={swimFixLane === sw.lane} aria-label={`Lane ${sw.lane}: type a time, or no swimmer`}
+                                        style={{ position: "absolute", inset: "0 -4px", top: "50%", height: 48, minHeight: 0, transform: "translateY(-50%)", padding: 0, borderRadius: 8, cursor: "pointer", background: "none", border: `2px dashed ${swimFixLane === sw.lane ? "#8A5A00" : "rgba(208,2,27,0.45)"}` }} />}
                                     </div>
                                     {/* What this lane is doing */}
                                     {sw.scratch ? null : finished ? (
@@ -12358,20 +12387,17 @@ ${html}</body></html>`);
                                         style={{ minWidth: swimSlim ? 98 : 104, height: 48, borderRadius: 8, padding: "0 4px", cursor: "pointer", touchAction: "manipulation", background: "#EAF3F8", color: "#34465A", border: "2px solid #BFD0DD", lineHeight: 1.15 }}>
                                         <span style={{ display: "block", fontSize: 12, fontWeight: 700 }}>📱 on the phone</span><span style={{ display: "block", fontSize: 15, fontWeight: 900, letterSpacing: 0.5 }}>FINISH</span></button>
                                     ) : (<>
-                                      {miss && <button onClick={() => openFix(sw.lane)} aria-expanded={swimFixLane === sw.lane} aria-label={`Lane ${sw.lane}: type a time, or no swimmer`}
-                                        style={{ width: 44, height: 48, flex: "none", padding: 0, borderRadius: 8, cursor: "pointer", border: `2px solid ${TM.live}`, background: swimFixLane === sw.lane ? "#FFF3D6" : "#FFFFFF", color: TM.live, display: "flex", alignItems: "center", justifyContent: "center" }}><PdIcon name="pencil" size={20} /></button>}
                                       <button onPointerDown={e => tapFinish(sw, e)} onClick={e => { if (e.detail === 0) tapFinish(sw, e); }}
                                         style={{ minWidth: swimSlim ? 98 : 104, height: 48, borderRadius: 8, padding: 0, fontSize: 17, fontWeight: 900, letterSpacing: swimSlim ? 0.5 : 1, cursor: "pointer", touchAction: "manipulation",
                                           background: miss ? TM.live : "#FFFFFF", color: miss ? "#FFFFFF" : "#0A64B0", border: `3px solid ${miss ? TM.live : "#0A64B0"}` }}>FINISH</button>
                                     </>)}
-                                    {(swimClockStarted || swimReview) && !sw.scratch && !miss && <button onClick={() => toggleDq(activeEv.eventNum, activeHt.heatNum, sw.lane)} aria-pressed={!!isDq} style={smallBtn(isDq, TM.live)}>DQ</button>}
+                                    {(swimClockStarted || swimReview) && !sw.scratch && <button onClick={() => { if (!finished) doneFix(sw.lane); toggleDq(activeEv.eventNum, activeHt.heatNum, sw.lane); }} aria-pressed={!!isDq} style={smallBtn(isDq, TM.live)}>DQ</button>}
                                     {(sw.scratch || (!swimClockStarted && !swimReview)) && <button onClick={() => setLane(sw.lane, { scratch: !sw.scratch, finalMs: null })} aria-pressed={!!sw.scratch} style={smallBtn(sw.scratch, "#8A5A00")}>SCR</button>}
                                   </div>
                                   {(finished || swimClockStarted || swimReview) && swimFixLane === sw.lane && !sw.scratch && (
                                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
                                       {finished ? <button onClick={() => fixLaneTime(sw.lane, null)} style={{ ...btnStyle(TM.live, true), flex: 1, minHeight: 48, padding: "0 8px", fontSize: 15, gap: 6 }}><PdIcon name="close" size={18} />Clear time</button>
                                         : <button onClick={() => { swimHoldRef.current = false; setSwimFixLane(null); setLane(sw.lane, { scratch: true, finalMs: null }); }} style={{ ...btnStyle("#8A5A00", true), flex: 1, minHeight: 48, padding: "0 8px", fontSize: 15, gap: 6 }}><PdIcon name="close" size={18} />No swimmer</button>}
-                                      {!finished && miss && <button onClick={() => { swimHoldRef.current = false; setSwimFixLane(null); toggleDq(activeEv.eventNum, activeHt.heatNum, sw.lane); }} aria-label={`DQ lane ${sw.lane}`} style={smallBtn(false, TM.live)}>DQ</button>}
                                       <input inputMode="numeric" placeholder="new time" aria-label={`New time for lane ${sw.lane}`} autoFocus
                                         onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }}
                                         onBlur={e => { const ms = parseTypedTime(e.target.value); if (ms == null) return; if (!finished) swimHoldRef.current = false; fixLaneTime(sw.lane, ms); }}
@@ -12419,8 +12445,9 @@ ${html}</body></html>`);
                               ) : !swimClockStarted ? (<>
                                 {swimLiveCode && (
                                   <div style={{ display: "flex", justifyContent: "center", gap: 14, fontSize: 14, fontWeight: 800, marginBottom: 6 }}>
+                                    {noSignal ? <span style={{ color: TM.live }}>✕ No signal. You can still time from here</span> : <>
                                     <span><span style={{ color: "#04613F" }}>●</span> {nReady} ready</span>
-                                    <span><span style={{ color: "#0A64B0" }}>●</span> {nPhone} connected</span>
+                                    <span><span style={{ color: "#0A64B0" }}>●</span> {nPhone} connected</span></>}
                                   </div>
                                 )}
                                 <button onPointerDown={e => startAll(e)} onClick={e => { if (e.detail === 0) startAll(e); }}
@@ -12428,7 +12455,7 @@ ${html}</body></html>`);
                               </>) : !swimAllIn ? (
                                 <div style={{ display: "flex", gap: 8 }}>
                                   <div style={{ flex: 2, minHeight: 76, borderRadius: 12, background: "#EAF3F8", color: "#34465A", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, fontWeight: 900, textAlign: "center", padding: "0 8px" }}>
-                                    Waiting for {waitingN} lane{waitingN === 1 ? "" : "s"}…
+                                    {noSignal ? "No signal. Tap FINISH here" : `Waiting for ${waitingN} lane${waitingN === 1 ? "" : "s"}…`}
                                   </div>
                                   <button onClick={leaveEarly} style={{ flex: 1, minHeight: 76, borderRadius: 12, fontSize: 16, fontWeight: 900, cursor: "pointer", background: "#FFFFFF", color: "#0A1626", border: "3px solid #0A1626" }}>{nextLabel}</button>
                                 </div>
@@ -13014,6 +13041,7 @@ ${html}</body></html>`);
                           }
                           setSwimLaneSession(null);
                           setSwimLaneFinished(false);
+                          try { localStorage.removeItem("swim-lane-last"); } catch (_) {}   // left on purpose: opening the page again doesn't put them back
                         }}><PdIcon name="arrow" size={16} style={{ transform:"scaleX(-1)", color:TM.ink }} />Leave</button>
                       </div>
 
