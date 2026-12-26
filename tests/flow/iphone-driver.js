@@ -14,13 +14,15 @@ module.exports = async function make(root, modules) {
     window.__errs = []; window.addEventListener("error", e => window.__errs.push(String(e.error && e.error.stack || e.message).slice(0, 400))); window.addEventListener("unhandledrejection", e => window.__errs.push("rejection: " + String(e.reason && e.reason.stack || e.reason).slice(0, 400)));
     const ce = console.error; console.error = (...a) => { const t = a.map(x => x && x.stack ? x.stack.slice(0, 300) : String(x)).join(" "); if (!/DevTools|BABEL/.test(t)) window.__errs.push("console: " + t.slice(0, 300)); ce(...a); };
     window.__taps = []; ["pointerdown", "pointerup", "touchend", "click"].forEach(k => window.addEventListener(k, e => { window.__taps.push(k + (e.pointerType ? ":" + e.pointerType : "") + (e.clientX != null ? "@" + Math.round(e.clientX) + "," + Math.round(e.clientY) : "") + " " + (e.target && e.target.tagName) + " " + String(e.target && e.target.textContent || "").slice(0, 18)); if (window.__taps.length > 60) window.__taps.shift(); }, true));
-    window.__fbSend = j => { const x = new XMLHttpRequest(); x.open("POST", "/__send", true); x.send(j); };
+    window.__fbSend = j => { if (navigator.sendBeacon("/__send", j)) return; const x = new XMLHttpRequest(); x.open("POST", "/__send", true); x.send(j); };
     setInterval(() => { fetch("/__poll").then(r => r.json()).then(l => l.forEach(j => window.__fbApply && window.__fbApply(j))).catch(() => {}); }, 60);`; first = false;
     return fs.readFileSync(path.join(root, "index.html"), "utf8").replace(/<script src="https:\/\/www\.gstatic\.com\/firebasejs\/[^"]*app-compat\.js"><\/script>/, () => "<script>" + here("fakefb.js") + "</script>").replace(/<script src="https:\/\/www\.gstatic\.com\/firebasejs[^>]*><\/script>/g, "").replace("<head>", () => "<head><script>" + (s + "\n" + here("inpage.js")).replace(/<\/script/g, "<\\/script") + "</script>"); };
+  // The database as the server has it: what a page that opens now gets.
+  const keep = json => { const t = JSON.parse(D.db.json || "{}"); JSON.parse(json).forEach(([p, v]) => { const k = p.split("/").filter(Boolean); let o = t; k.slice(0, -1).forEach(x => { o = o[x] && typeof o[x] === "object" ? o[x] : (o[x] = {}); }); if (v == null) delete o[k[k.length - 1]]; else o[k[k.length - 1]] = v; }); D.db.json = JSON.stringify(t); };
   const srv = http.createServer((q, r) => { const u = q.url.split("?")[0];
     if (u === "/__poll") { r.writeHead(200, { "content-type": "application/json" }); return r.end(JSON.stringify(toPhone.splice(0))); }
-    if (u === "/__send") { let b = ""; q.on("data", d => { b += d; }); q.on("end", () => { r.end("ok"); D.pages.forEach(p => { if (!p.phone) try { p.w.__fbApply(b); } catch (_) {} }); }); return; }
-    if (u === "/") { r.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" }); return r.end(page0()); }
+    if (u === "/__send") { let b = ""; q.on("data", d => { b += d; }); q.on("end", () => { r.end("ok"); keep(b); D.pages.forEach(p => { if (!p.phone) try { p.w.__fbApply(b); } catch (_) {} }); }); return; }
+    if (u === "/") { r.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" }); return setTimeout(() => r.end(page0()), 250); }   // the last page's final save lands first
     const f = path.join(root, decodeURIComponent(u)), T = { ".js": "text/javascript", ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml" };
     fs.readFile(f, (e, b) => { if (e || !f.startsWith(root)) { r.writeHead(404); r.end(); } else { r.writeHead(200, { "content-type": T[path.extname(f)] || "application/octet-stream" }); r.end(b); } }); }).listen(0);
   await new Promise(r => srv.once("listening", r)); const base = `http://localhost:${srv.address().port}/`;
@@ -55,7 +57,7 @@ module.exports = async function make(root, modules) {
       text: () => js(() => window.__t.text()), buttons: () => js(() => window.__t.buttons()), fields: () => js(() => window.__t.fields()), eval: f => wd("POST", ses + "/execute/sync", { script: `return (${f})()`, args: [] }),
       db: async p => { const t = JSON.parse(await js(() => window.__fbDump())); return p.split("/").reduce((o, k) => o == null ? o : o[k], t); },
       dialogs: () => js(() => window.__dialogs), denied: () => js(() => window.__fbErrors), taps: () => js(() => window.__taps),
-      reload: async () => { D.db.json = await js(() => window.__fbDump()); await errs(); await wd("POST", ses + "/refresh", {}); await sleep(300); await ready(); return page; },
+      reload: async () => { await errs(); await wd("POST", ses + "/refresh", {}); await sleep(300); await ready(); return page; },
       close: async () => { D.pages.splice(D.pages.indexOf(page), 1); await wd("POST", ses + "/url", { url: "about:blank" }); }, wide: () => js(() => window.__t.wide()),
       shot: async f => { await sleep(150); fs.writeFileSync(f + "-iphone.png", Buffer.from(await wd("GET", ses + "/screenshot"), "base64")); } });
   }
