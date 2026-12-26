@@ -8506,7 +8506,7 @@ ${html}</body></html>`);
               const ht = ev.heats.find(h => h.heatNum === swimActiveHeat);
               if (!ht) return m;
               const sw = ht.lanes.find(s => s.lane === lane);
-              if (!sw || sw.finalMs != null || sw.scratch) return m;
+              if (!sw || sw.finalMs != null || sw.scratch || (sw.dq && swimStartRef.current == null)) return m;
               return {
                 ...m,
                 events: m.events.map(ev2 => ev2.eventNum !== swimActiveEvent ? ev2 : {
@@ -8522,7 +8522,7 @@ ${html}</body></html>`);
               // The lanes as they are now: a time that is in already is never changed by a key.
               const s = swimHeatLanesRef.current.find(l => l.lane === lane), r = swimResultsRef.current[lane];
               const timed = r && r.finalMs != null && swimResultIsFor(r, swimActiveEvent, swimActiveHeat, swimStartedAtRef.current);
-              if (s && s.finalMs == null && !timed) swimHostLane(lane, { finalMs: t, undo: null, was: null });
+              if (s && s.finalMs == null && !timed && !(s.dq && swimStartRef.current == null)) swimHostLane(lane, { finalMs: t, undo: null, was: null });
             }
           };
           window.addEventListener("keydown", handler);
@@ -12161,7 +12161,7 @@ ${html}</body></html>`);
                             const showEnd = !swimClockStarted && !swimReview && endNow && endBefore && endNow !== endBefore && firstLiveHeat && firstLiveHeat.heatNum === activeHt.heatNum;
                             const setLane = (lane, patch) => setSwimMeet(m => ({ ...m, events: m.events.map(ev => ev.eventNum !== activeEv.eventNum ? ev : { ...ev,
                               heats: ev.heats.map(h => h.heatNum !== activeHt.heatNum ? h : { ...h, lanes: h.lanes.map(s => s.lane !== lane ? s : { ...s, ...patch }) }) }) }));
-                            const tapFinish = (sw, e) => { if (sw.scratch || sw.finalMs != null || !swimClockRunning) return;
+                            const tapFinish = (sw, e) => { if (sw.scratch || sw.finalMs != null || swimAllIn) return;
                               const at = eventEpoch(e); recordFinish(activeEv.eventNum, activeHt.heatNum, sw.lane, at);
                               if (swimStartRef.current != null) swimHostLane(sw.lane, { finalMs: cutHundredth(Math.max(0, Math.round(at - swimStartRef.current))), undo: null, was: null }); };
                             const openFix = lane => { const open = swimFixLane === lane; if (!open) holdAutoNext(); setSwimFixLane(open ? null : lane); };

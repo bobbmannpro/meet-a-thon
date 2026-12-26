@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-25: the flow of a meet, heat by heat
+
+On branch claude/meet-flow-fixes only. Not live, waiting on Bobby's yes. Asked for: "The flow of the meet doesn't work well. There's a few bugs."
+
+**Taps on a phone (the big ones)**
+- START tapped near its right side skipped the heat: the button changed under the finger and the phone gave the tap to "Next heat".
+- FINISH opened the "fix" box and the keyboard, and stopped the next heat from coming up by itself.
+- A second tap on "Next heat" started the heat after it. START now waits 0.8 seconds when a heat comes up by itself.
+- FINISH, the times and the red "no tap yet" lanes keep the same height, so nothing moves under a thumb.
+
+**No heat lost, skipped or swum over**
+- "Next heat" while someone is still in the water asks first and names the lanes with no time. It used to stop the clock with no warning. Reset asks too, once a heat is 5 seconds in. So do Load and New meet while a heat swims.
+- A heat that was already swum opens with its times, and Next instead of START. START there used to run over the old times, and SCR wiped a time for good. The lane phones stay on the heat that swims next.
+- Next goes to the next heat nobody has swum. When a heat was passed over, it says "Back to event 4" at the end instead of finishing the meet without it.
+- A meet that isn't live comes back after the page closes in the middle of a heat, with its clock and its finishes. Live meets already did.
+
+**A heat that couldn't end**
+- No-show: the red lane has a pencil with "No swimmer" and a box for a stopwatch time.
+- A DQ before the finish no longer holds the heat. FINISH still works for that lane until the others are in.
+- Everyone scratched: the big button is Next, not START.
+
+**Smaller**
+- A new heat opens at the top of the page. "Heats" works again as soon as everyone is in.
+- Scratch lists swimmers who were typed in without a team.
+- The old extra beep at the start is gone. It played over the start sound, and even with "No sound" picked.
+- Spectators' clock stops when the last swimmer is in. Lane phones say "Meet complete" at the end.
+
+**Tests:** three new flows in tests/flow. "taps" uses real finger taps in Chrome, "day" runs a 16-event meet with five lane phones and a spectator, "alone" reloads a heat that isn't live. Made-up swimmers only.
+
 ## 2026-12-24: finished gaps, the same swimmer twice, and a full run-through
 
 Live on swimmeet.studio Dec 24, 2026, on Bobby's yes. It went live together with the Dec 22 open gaps and the Dec 17 Spectator rename below.
