@@ -2,7 +2,7 @@
 // can run in Node without the React app around them.
 const fs = require("fs");
 const NAMES = [
- "asList","isRelayEv","swimEvHasSwimmers","swimEntriesForEvent","swimEntriesOwn","swimStartEnd","swimNextUp","formatSwimTime","parseSeedTime","genderLabel",
+ "asList","isRelayEv","swimEvHasSwimmers","swimEntriesForEvent","swimEntriesOwn","swimStartEnd","swimNextUp","swimHeatLive","swimHeatDone","formatSwimTime","parseSeedTime","genderLabel",
  "ageGroupLabel","strokeLabel","courseLabel","parseHy3","HY_STROKES","hyAgeLabel","ageRangeOf","evLabel","parseHyv","buildHyv","SWIM_TEMPLATES","templateMeet",
  "csvCells","parseSwimCsv","SDIF_STROKES","SDIF_COURSE","normName","swimAgeOn","ageToday","bestsOf","addSwimsToAthletes","parseSdifResults","SDIF_AGE",
  "sdifLabelRows","hy3LabelRows","HY3_STROKES","hy3Voided","parseHytekHy3","addAthletesToLibrary","sameTeam","newId","autoSeedHeats","autoSeedEvent","cutHundredth",

@@ -86,7 +86,11 @@ for (const [n, t] of [["hy3", hy3], ["cl2", cl2]]) {
     { eventNum: 3, distance: "50", stroke: "Backstroke", heats: [{ heatNum: 1, lanes: [L(2, "Cat Xu")] }] }] };
   check("25s start at the far end, 50s at the timers' end", A.swimStartEnd(meet, meet.events[0]) === "far" && A.swimStartEnd(meet, meet.events[2]) === "near" && A.swimStartEnd({ pool: "50m" }, { distance: "50" }) === "far", "start end wrong");
   const n1 = A.swimNextUp(meet, 1, 1), n2 = A.swimNextUp(meet, 1, 2), n3 = A.swimNextUp(meet, 3, 1);
-  check("up next: next heat, then skips an empty event, then nothing", n1.ht.heatNum === 2 && n1.ev.eventNum === 1 && n2.ev.eventNum === 3 && n3 === null, "next heat wrong");
+  check("up next: next heat, then skips an empty event", n1.ht.heatNum === 2 && n1.ev.eventNum === 1 && !n1.back && n2.ev.eventNum === 3, "next heat wrong");
+  check("up next: after the last heat, back to one that was passed over", n3 && n3.back && n3.ev.eventNum === 1 && n3.ht.heatNum === 1, "passed-over heat left out");
+  const swum = (e, h) => { meet.events[e].heats[h].lanes[0].finalMs = 20000; };
+  swum(0, 0); swum(0, 1); const n4 = A.swimNextUp(meet, 1, 1), n5 = A.swimNextUp(meet, 3, 1);
+  check("up next: a heat already swum isn't offered again, and nothing is left at the end", n4.ev.eventNum === 3 && n5 === null, "a swum heat came up again");
 }
 
 // 8. The Hy-Tek results file coaches download reads back in with the right times, places and DQs.
