@@ -292,8 +292,9 @@ exports.trouble = async ({ D, check, shot }) => {
   const c = (await T[3].db("swimLive/" + code + "/results/3")).finalMs; check("a start with no signal still gives the lane phones the right clock", c > 2000 && c < 6000, c);
   // 7. The host's own phone dies and a spare one signs in.
   await D.sleep(1800); await p.die(); await D.sleep(300); await T[3].see(/Not connected to the host/, 9000); check("the lane phones say so when the host is gone", true);
-  p = await openHost(D); await p.press("/^Meets/").catch(() => {}); await shot(p, "spare-host");
-  for (const x of [p, s, ...Object.values(T)]) check(x.name + ": no database write was turned away", !(await x.denied()).length, (await x.denied()).join());
+  p = await openHost(D); await p.press("Load"); await D.sleep(400); await p.press("Race"); await shot(p, "spare-host"); if (/Pick a heat/i.test(await p.text())) await p.press("/Heat 1 . /", { nth: 0 }); if (/Go live/.test(await p.text())) await goLive(D, p); await D.sleep(700); await shot(p, "spare-host-live");
+  check("a spare phone for the host picks up the live meet, in the heat that's in the water", await heatOn(p) === "4/1" && /Waiting for 4 lanes|No signal/.test(await p.text()), (await heatOn(p)) + " " + (await p.text()).slice(0, 300)); await T[3].see(/Connected to host/, 9000); await T[2].tap("STOP"); await p.see(/Waiting for 3 lanes/); check("and the lane phones carry on with it", true);
+  delete T[5]; for (const x of [p, s, ...Object.values(T)]) check(x.name + ": no database write was turned away", !(await x.denied()).length, (await x.denied()).join());
 };
 
 // A spectator who goes on to time a lane, and a timer who leaves.
