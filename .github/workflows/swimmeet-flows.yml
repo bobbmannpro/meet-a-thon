@@ -31,7 +31,7 @@ jobs:
       - name: Run the meet
         run: |
           mkdir -p shots; code=0
-          for f in taps day alone relay race coach twice devices meets signal screens; do node tests/flow/run.js chrome "$RUNNER_TEMP/pw" $f --width ${{ matrix.width }} --shots shots > shots/$f.txt 2>&1 & pids="$pids $!"; done
+          for f in slim taps day alone relay race coach twice devices meets signal screens; do node tests/flow/run.js chrome "$RUNNER_TEMP/pw" $f --width ${{ matrix.width }} --shots shots > shots/$f.txt 2>&1 & pids="$pids $!"; done
           for p in $pids; do wait $p || code=1; done
           cat shots/*.txt; exit $code
       - uses: actions/upload-artifact@v4

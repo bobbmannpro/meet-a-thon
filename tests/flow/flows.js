@@ -209,6 +209,17 @@ exports.taps = async ({ D, check, shot }) => {
   await p.press("All heats"); await p.tap("/Heat 1 . /", { nth: 13 }); await D.sleep(200); check("a heat picked far down the list opens at its top", await p.eval("() => scrollY") === 0, await p.eval("() => scrollY"));
 };
 
+// Slim rows: a full heat of six on a phone. All lanes and the next heat fit between the top and the big button.
+exports.slim = async ({ D, A, check, shot }) => {
+  seedDb(D); const p = await openHost(D); await p.press("/Try a sample meet/"); await p.press("/^Events & heats/"); await p.press("Open all"); for (const [k, name] of [[0, "June Foster"], [1, "Beck Hughes"]]) { await p.press("Swimmer", { nth: k }); await p.type("Name", name); await p.type("Seed", "31.00"); await p.press("Add"); await p.press("Swimmer", { nth: k }); }
+  await p.press("Race"); await p.press("/Heat 1 . /", { nth: 0 }); const phone = await p.eval("() => innerWidth < 700"), tops = () => p.eval(`() => { const bar = [...document.querySelectorAll("div")].filter(e => e.style.position === "fixed" && /Waiting|Wait|START/.test(e.textContent)).pop().getBoundingClientRect().top, next = [...document.querySelectorAll("div")].filter(e => /^\\s*⏭ UP NEXT/.test(e.textContent)).shift(); return { lanes: [...document.querySelectorAll("[data-lane]")].map(e => [Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().height)]), next: next ? Math.round(next.getBoundingClientRect().bottom) : null, bar: Math.round(bar) }; }`);
+  await shot(p, "before-start"); await p.tap("▶ START"); await D.sleep(2100); const a = await tops(); await shot(p, "swimming");
+  if (phone) { check("six lanes and the next heat all show above the big button", a.lanes.length === 6 && a.next && a.next <= a.bar, JSON.stringify(a)); check("Scratch, Relays and Combine wait until the heat is over", !/Combine/.test(await p.text())); }
+  for (const i of [1, 1]) await p.tap("FINISH", { nth: i }); await shot(p, "two-in"); await p.see(/no tap yet/); await D.sleep(150); const b = await tops(); check("no lane moves from the first finish to the red lanes", JSON.stringify(a.lanes) === JSON.stringify(b.lanes), JSON.stringify([a.lanes, b.lanes])); await shot(p, "red-lanes");
+  await p.press("/^Lane 6: type a time/"); await shot(p, "pencil"); await p.press("DQ lane 6"); check("a red lane can still get a DQ", /DQ/.test(await p.text())); while ((await p.buttons()).includes("FINISH")) { const n = (await p.buttons()).filter(x => x === "FINISH").length; if (n < 2) break; await p.tap("FINISH", { nth: 0 }); }
+  await p.see(/ in \d/); await shot(p, "all-in"); await toHeat(D, p, "2/1"); await D.sleep(200); check("the top of the screen is back for the next heat", /Combine/.test(await p.text()) && /▶ START/.test(await p.text())); await shot(p, "next-heat");
+};
+
 // The whole sample meet, 16 events, the way a host runs one: five lane phones and a spectator, a scratch, a no-show, a DQ
 // before the finish, an old time fixed, Next pressed too soon, a reload in the middle, an event passed over, and on to the results.
 exports.day = async ({ D, check, shot }) => {
