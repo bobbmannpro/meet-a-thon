@@ -12329,7 +12329,7 @@ ${html}</body></html>`);
                                         {miss ? <span style={{ fontWeight: 900, color: TM.live }}>⚠ no tap yet</span> : [sw.team, sw.age ? `${sw.age}` : "", sw.seedTime && sw.seedTime !== "NT" ? `seed ${sw.seedTime}` : ""].filter(Boolean).join(" · ")}
                                         {miss ? null : sw.fromEvent && swimMeet.events.some(o => o.mergedInto === activeEv.eventNum) && (() => { const fe = swimMeet.events.find(o => o.eventNum === sw.fromEvent); return fe ? <span style={{ fontWeight: 800, color: TM.swim }}> · Ev {evLabel(fe)} {fe.ageGroup}</span> : null; })()}
                                       </div>}
-                                      {swimSlim && !miss && (sw.legs || []).some(Boolean) && <div style={{ fontSize: 12, fontWeight: 700, color: "#34465A", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{(sw.legs || []).map(l => l ? String(l.name).split(" ")[0] : "—").join(", ")}</div>}
+                                      {swimSlim && !miss && (sw.legs || []).some(Boolean) && <div style={{ fontSize: 12, lineHeight: 1.15, fontWeight: 700, color: "#34465A", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{(sw.legs || []).map(l => l ? String(l.name).split(" ")[0] : "—").join(", ")}</div>}
                                       {!swimSlim && (sw.legs || []).some(Boolean) && <div style={{ fontSize: 12, color: "#34465A" }}>{(sw.legs || []).map((l, i) => l ? `${i + 1}. ${l.name}` : `${i + 1}. —`).join("  ")}</div>}
                                     </div>
                                     {/* What this lane is doing */}
@@ -12396,7 +12396,7 @@ ${html}</body></html>`);
                               return (
                                 <div style={{ border: "2px dashed #0A64B0", background: "#E6F4FC", borderRadius: 10, padding: swimSlim ? "6px 10px" : "8px 12px", marginTop: swimSlim ? 8 : 10 }}>
                                   <div style={{ fontSize: swimSlim ? 13 : 14, fontWeight: 900, color: "#0A64B0", letterSpacing: swimSlim ? 0 : 0.5 }}>
-                                    ⏭ UP NEXT · {sameEv ? "" : `Event ${evLabel(nextUp.ev)} · ${nextUp.ev.gender} ${nextUp.ev.ageGroup} ${nextUp.ev.distance} ${swimSlim ? strokeShort(nextUp.ev.stroke) : nextUp.ev.stroke} · `}Heat {hi + 1} of {nextUp.ev.heats.length}
+                                    ⏭ UP NEXT · {sameEv ? "" : `Event ${evLabel(nextUp.ev)} · ${nextUp.ev.gender} ${nextUp.ev.ageGroup} ${nextUp.ev.distance} ${swimSlim ? strokeShort(nextUp.ev.stroke) : nextUp.ev.stroke} · `}<span style={{ whiteSpace: "nowrap" }}>Heat {hi + 1} of {nextUp.ev.heats.length}</span>
                                   </div>
                                   <div style={{ display: "grid", gridTemplateColumns: swimSlim ? "repeat(3, minmax(0, 1fr))" : "1fr 1fr", gap: swimSlim ? "3px 8px" : "4px 12px", marginTop: swimSlim ? 4 : 6 }}>
                                     {ln.map(l => (
