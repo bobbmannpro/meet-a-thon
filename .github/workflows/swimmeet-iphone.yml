@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        set: [race, screens, lane]
+        set: [race, heats, screens, lane, wander]
     steps:
       - uses: actions/checkout@v4
       - name: Packages for the other people's pages
@@ -35,14 +35,16 @@ jobs:
           UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone 16')][-1])")
           echo "UDID=$UDID" >> "$GITHUB_ENV"; xcrun simctl list devices available | grep "$UDID"
           xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b | tail -2
-          xcrun simctl openurl "$UDID" http://localhost:1/ || true; sleep 8
+          xcrun simctl launch "$UDID" com.apple.mobilesafari; sleep 10
       - name: Run the meet
         run: |
           mkdir -p shots; (safaridriver -p 4444 > driver.txt 2>&1 &); sleep 2
           case "${{ matrix.set }}" in
-            race) F="sound taps red slim alone race" ;;
-            screens) F="screens twice wander1 wander3" ;;
+            race) F="sound taps red slim" ;;
+            heats) F="alone race" ;;
+            screens) F="screens double" ;;
             lane) F="lane"; export IPHONE="lane 3" ;;
+            wander) F="wander1 wander3 wander4" ;;
           esac
           code=0; node tests/flow/run.js iphone "$RUNNER_TEMP/m" $F --shots shots 2>&1 | tee shots/iphone.txt; [ "${PIPESTATUS[0]}" = 0 ] || code=1
           cd shots; for f in *.png; do [ -f "$f" ] && sips -Z 900 -s format jpeg -s formatOptions 60 "$f" --out "${f%.png}.jpg" > /dev/null && rm "$f"; done; exit $code
