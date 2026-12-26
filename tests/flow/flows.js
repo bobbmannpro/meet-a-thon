@@ -321,7 +321,7 @@ const wander = async ({ D, check, shot }, seed, role) => {
     const now = await p.text().catch(() => ""); if (now.length < 25 || /Something went wrong|crashed/i.test(now)) bad = "blank or crashed: " + now.slice(0, 200); const w = await p.wide(); if (w && (w.page > w.screen + 1 || w.who.length)) bad = "sticks out: " + JSON.stringify(w);
     if (D.errors.length) bad = "error: " + D.errors[0];
   }
-  await shot(p, role + "-" + seed); check(`${log.length} random taps, ${role} ${seed}`, !bad, bad + "\n   last taps: " + log.slice(-12).join(" > "));
+  await shot(p, role + "-" + seed).catch(() => {}); check(`${log.length} random taps, ${role} ${seed}`, !bad, bad + "\n   last taps: " + log.slice(-12).join(" > "));
 };
 for (const [n, role] of [[1, "race"], [2, "race"], [3, "host"], [4, "host"], [5, "host"], [6, "coach"]]) exports["wander" + n] = x => wander(x, n, role);
 
@@ -341,4 +341,14 @@ exports.lane = async ({ D, check, shot }) => {
   await t.tap("/^DQ this/"); await D.sleep(200); check("a DQ from the lane reaches the host", !!Object.values(Object.values(Object.values(await p.db("swimLive"))[0].events)[0].heats)[0]); while (/Waiting for/.test(await p.text())) await p.press("FINISH", { nth: 0 }); await toHeat(D, p, "2/1");
   await t.see(/Event 2/); await t.see(/I'M READY/); check("the phone moves on to the next heat, ready to tap", true); await D.sleep(850); await p.press("▶ START"); await t.see(/STOP/); await D.sleep(2100); await t.tap("STOP"); await t.see(/FINISH RECORDED/); check("and times it", true);
   const v = await t.eval('() => typeof startAudio === "undefined" || !startAudio ? "closed" : startAudio.state'); check("its beep has an open speaker", v === "running" || !(await t.eval("() => !!(window.AudioContext || window.webkitAudioContext)")), v);
+};
+
+// An impatient double tap on the buttons that make something: one of it, not two.
+exports.double = async ({ D, check, shot }) => {
+  seedDb(D, { swimTeams: { FINS: { code: "FINS", abbr: "FINS", name: "Fin Club", color: "#0E8A7A", ownerUid: COACH.uid, at: 1 } } }); const p = await openHost(D), twice = async (t, o = {}) => { if (p.touch) return p.tap(t, { times: 2, ...o }); await p.eval(`() => { const id = window.__t.press(${JSON.stringify(t)}, ${o.nth || 0}), e = document.querySelector('[data-t="' + id + '"]'); e.click(); e.click(); }`); await D.sleep(80); };
+  await p.press("/Try a sample meet/"); await p.press("/^Events & heats/"); await p.press("Open all");
+  await p.press("Swimmer", { nth: 0 }); await p.type("Name", "June Foster"); await p.type("Seed", "31.00"); await twice("Add"); await D.sleep(100);
+  await p.press("/Save & start/"); await twice("Save meet"); await D.sleep(1800); const meets = Object.values(await p.db("users/" + HOST.uid + "/swimMeets") || {}); check("Save tapped twice saves one meet", meets.length === 1, meets.length); const june = meets.map(m => Object.values(Object.values(m.events)[0].entries || {}).filter(e => e.name === "June Foster").length).join(), lanes = Object.values(Object.values(meets[0].events)[0].heats).flatMap(h => Object.values(h.lanes)).filter(l => l.name === "June Foster").length; check("Add tapped twice adds a swimmer once", june === "1" && lanes === 1, june + " entries, " + lanes + " lanes");
+  await p.press("Meets"); await p.press("Swim teams"); await p.press("/Add a? ?team/i"); await p.type("/code|short/i", "FINS").catch(() => {}); await p.type("/email/i", "coach@example.com").catch(() => {}); await D.sleep(700); await shot(p, "add-team"); await twice("Save team").catch(() => {}); await D.sleep(300);
+  const teams = Object.values(await p.db("users/" + HOST.uid + "/swimTeams") || {}).filter(t => t.code === "FINS"); check("Add team tapped twice adds one team", teams.length === 1, teams.length + " " + (await p.text()).slice(0, 400));
 };
